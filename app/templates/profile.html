@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profil · Parsel AI</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261206l">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta">
+      <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
+      <a class="quiet-link" href="/queries">Sorgular</a>
+      {% if current_user.role == 'admin' %}<a class="quiet-link" href="/users">Kullanıcılar</a>{% endif %}
+      <form method="post" action="/logout" class="inline-form"><button class="quiet-link" type="submit">Çıkış</button></form>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="job-head">
+      <div><div class="eyebrow">SES PROFİLİ</div><h1>Profilim</h1><p>Seslendirme için kullanılacak ses profilini seç veya yeni bir referans ses oluştur.</p></div>
+      <a class="primary" href="/app">Yeni sorgu <span>→</span></a>
+    </section>
+    {% if saved %}<div class="notice success">Ses profili güncellendi.</div>{% endif %}
+    {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+    <section class="content-grid profile-grid">
+      <div class="panel">
+        <div class="panel-head compact"><h2>Atanmış ses profili</h2><span class="pill">{{ current_user.role }}</span></div>
+        {% if current_user.voice_profile %}
+        <div class="profile-current">
+          <strong>{{ current_user.voice_profile_name or 'Ses profili' }}</strong>
+          <small>{{ current_user.voice_profile }}</small>
+        </div>
+        {% else %}
+        <p class="fineprint">Henüz bir ses profili atanmadı. Aşağıdan seçebilir veya yeni bir referans yükleyebilirsin.</p>
+        {% endif %}
+        <form method="post" action="/profile" class="profile-form">
+          <label>Mevcut profiller
+            <select name="profile_id">
+              <option value="">— Profil seçilmedi —</option>
+              {% for profile in profiles %}
+              <option value="{{ profile.id }}" {% if profile.id == current_user.voice_profile %}selected{% endif %}>{{ profile.name }} · {{ profile.id[:8] }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <button class="primary" type="submit">Profili kaydet</button>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-head compact"><h2>Yeni ses profili oluştur</h2><span class="pill">XTTS</span></div>
+        <p class="fineprint">10–60 saniyelik temiz bir ses kaydı yükle. Kayıt sessiz bir odada, doğal konuşma tonunda olmalı.</p>
+        <form method="post" action="/profile/create" enctype="multipart/form-data" class="profile-form">
+          <label>Profil adı<input name="name" value="{{ current_user.display_name or current_user.username }}" maxlength="120"></label>
+          <label>Referans ses<input name="file" type="file" accept="audio/*" required></label>
+          <button class="primary" type="submit">Profili oluştur <span>→</span></button>
+        </form>
+        {% if not profiles %}<p class="fineprint">Ses servisi şu anda profil listesini döndürmedi. Profil oluşturmayı yine deneyebilirsin.</p>{% endif %}
+      </div>
+    </section>
+  </main>
+  <footer class="footer"><span>Parsel AI</span><span>Ses profili yalnızca yetkili proje kullanımı içindir.</span></footer>
+</body>
+</html>

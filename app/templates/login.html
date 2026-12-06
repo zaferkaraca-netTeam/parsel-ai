@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Giriş · Parsel AI</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261206l">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar landing-topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta"><a class="quiet-link" href="/">Ana sayfa</a><span>Güvenli giriş</span></div>
+  </header>
+
+  <main class="auth-shell">
+    <section class="auth-story">
+      <div class="eyebrow">PARSEL AI · ÇALIŞMA ALANI</div>
+      <h1>Parsel verisi,<br><em>tek panelde.</em></h1>
+      <p class="lede">Kadastro, belediye imar kayıtları, görsel üretim ve sesli video aynı çalışma alanında. Ekibinizle aynı parsel üzerinde çalışın.</p>
+      <div class="auth-story-points">
+        <div><b>01</b><span>TKGM + Google görselleri</span></div>
+        <div><b>02</b><span>3 belediye imar entegrasyonu</span></div>
+        <div><b>03</b><span>Kişisel ses profili + video</span></div>
+      </div>
+      <div class="auth-services">
+        <div class="auth-services-head"><span>Entegre servisler</span><b>{{ services|length }} kaynak</b></div>
+        <div class="auth-service-list">
+          {% for service in services %}
+          <span class="auth-service"><i class="service-mark tone-{{ service.tone }}">{{ service.mark }}</i>{{ service.name }}</span>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    <section class="panel login-card auth-card">
+      <div class="eyebrow">HESABINA GİRİŞ YAP</div>
+      <h2>Tekrar hoş geldin.</h2>
+      <p class="lede">Sorgularını, ekibini ve ses profilini yönetmek için giriş yap.</p>
+      {% if error %}<div class="form-status error">{{ error }}</div>{% endif %}
+      <form method="post" action="/login" class="login-form">
+        <input type="hidden" name="next" value="{{ next }}">
+        <label>Kullanıcı adı<input name="username" autocomplete="username" required autofocus placeholder="kullanıcı adın"></label>
+        <label>Şifre<input name="password" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
+        <button class="primary" type="submit">Giriş yap <span>→</span></button>
+      </form>
+      <div class="login-info">
+        <strong>Ses profilinizi oluşturun</strong>
+        <p>Giriş yaptıktan sonra <b>Profil</b> sayfasından 10–60 saniyelik referans sesinizi yükleyebilir veya size atanmış ses profilini seçebilirsiniz. Profiliniz video seslendirmesinde kullanılır.</p>
+      </div>
+      <p class="fineprint">Erişim yalnızca yetkili kullanıcılara açıktır. Şifrenizi paylaşmayın.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Parsel AI</span>
+    <span>Bilgi amaçlıdır; resmî tapu/imar belgesi değildir.</span>
+  </footer>
+</body>
+</html>

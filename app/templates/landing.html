@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parsel AI · Gayrimenkul istihbarat platformu</title>
+  <meta name="description" content="TKGM, belediye imar servisleri, Google uydu görüntüleri ve yapay zekâ destekli video üretimi tek platformda.">
+  <link rel="stylesheet" href="/static/style.css?v=20261206l">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar landing-topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <nav class="landing-nav">
+      <a href="#ozellikler">Özellikler</a>
+      <a href="#entegrasyonlar">Entegrasyonlar</a>
+      <a href="#kalanlar">Kalanlar</a>
+      <a href="#akis">Nasıl çalışır</a>
+    </nav>
+    <div class="topbar-meta">
+      {% if current_user %}
+      <span class="user-badge">{{ current_user.display_name or current_user.username }}</span>
+      <a class="primary small-cta" href="/app">Panele git <span>→</span></a>
+      {% else %}
+      <a class="quiet-link" href="/login">Giriş yap</a>
+      <a class="primary small-cta" href="/login">Panele gir <span>→</span></a>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="shell landing-shell">
+    <section class="landing-hero">
+      <div class="landing-hero-copy">
+        <div class="eyebrow">GAYRİMENKUL İSTİHBARAT PLATFORMU</div>
+        <h1>Parsel verisini<br><em>tek çalışma alanına</em> taşı.</h1>
+        <p class="lede">TKGM kadastrosundan belediye imar kayıtlarına, uydu görüntüsünden sesli tanıtım videosuna kadar aynı parsel etrafında çalışan bir üretim hattı.</p>
+        <div class="landing-actions">
+          {% if current_user %}
+          <a class="primary" href="/app">Panele git <span>→</span></a>
+          {% else %}
+          {% if current_user %}<a class="primary" href="/app">Panele git <span>→</span></a>{% else %}<a class="primary" href="/login">Giriş yap <span>→</span></a>{% endif %}
+          {% endif %}
+          <a class="ghost-link" href="#entegrasyonlar">Entegrasyonları gör <span>↓</span></a>
+        </div>
+        <div class="hero-proof">
+          <span><i class="proof-dot"></i> TKGM + 3 belediye imar kaynağı</span>
+          <span><i class="proof-dot"></i> 16:9 ve 9:16 video</span>
+          <span><i class="proof-dot"></i> rol bazlı ekip erişimi</span>
+        </div>
+      </div>
+      <div class="landing-orbit" aria-hidden="true">
+        <div class="orbit-main">
+          <span class="orbit-kicker">PARSEL AI</span>
+          <strong>ADA / PARSEL</strong>
+          <div class="orbit-line"></div>
+          <small>kadastro · imar · görsel · video</small>
+        </div>
+        <div class="orbit-chip chip-tkgm">TKGM</div>
+        <div class="orbit-chip chip-imar">İMAR</div>
+        <div class="orbit-chip chip-video">VIDEO</div>
+        <div class="orbit-chip chip-voice">SES</div>
+      </div>
+    </section>
+
+    <section class="landing-stats">
+      <div><strong>01</strong><span>Ada/parsel veya koordinat</span></div>
+      <div><strong>02</strong><span>TKGM + Google görselleri</span></div>
+      <div><strong>03</strong><span>Belediye imar kaydı</span></div>
+      <div><strong>04</strong><span>Sesli video paketi</span></div>
+    </section>
+
+    <section id="ozellikler" class="landing-section">
+      <div class="section-heading">
+        <div><div class="eyebrow">TEK PLATFORM</div><h2>Parsel etrafında çalışan her şey.</h2></div>
+        <p>Sorgu, imar, görsel üretim ve video akışı aynı kayıt üzerinde birbirine bağlanır.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-card featured"><span>01</span><h3>Parsel zekâsı</h3><p>TKGM geometrisi, alan, çevre, pafta ve idari bilgiler tek kayıtta.</p></article>
+        <article class="feature-card"><span>02</span><h3>Belediye imar kaydı</h3><p>Etimesgut, Ümraniye ve Çankaya servislerinden plan fonksiyonu, TAKS/KAKS ve kısıtlar.</p></article>
+        <article class="feature-card"><span>03</span><h3>Görsel paket</h3><p>Uydu, sokak görünümü, kadastral çizim ve imar özet kartı otomatik hazırlanır.</p></article>
+        <article class="feature-card"><span>04</span><h3>Video ve ses</h3><p>MoneyPrinterTurbo ile 16:9 / 9:16 video; XTTS profiliyle kişisel seslendirme.</p></article>
+        <article class="feature-card"><span>05</span><h3>Ekip ve roller</h3><p>Admin tüm sorguları görür; kullanıcılar yalnızca kendi çalışmalarına erişir.</p></article>
+        <article class="feature-card"><span>06</span><h3>İndirilebilir kayıt</h3><p>JSON, Markdown rapor, storyboard, görseller ve MP4 tek ZIP paketinde.</p></article>
+      </div>
+    </section>
+
+    <section id="entegrasyonlar" class="landing-section">
+      <div class="section-heading">
+        <div><div class="eyebrow">CANLI ENTEGRASYONLAR</div><h2>Veri kaynakları bağlı.</h2></div>
+        <p>Her kaynak kendi resmî/public arayüzünden okunur; kaynak ve uyarı bilgisi çıktıya eklenir.</p>
+      </div>
+      {% include "partials/services.html" %}
+    </section>
+
+    <section id="kalanlar" class="landing-section">
+      <div class="section-heading">
+        <div><div class="eyebrow">ENTEGRASYON KAPSAMI</div><h2>Kalan ilçeler.</h2></div>
+        <p>Bu ilçelerde anonim imar çıktısı yok. Sorgu oluşturulabilir; ancak sonuçta “entegrasyon yok” bilgisi ve resmî kaynak bağlantısı gösterilir.</p>
+      </div>
+      <div class="pending-grid">
+        {% for group in pending_districts %}
+        <article class="pending-card">
+          <div class="pending-head"><span>{{ group.province }}</span><b>{{ group.count }} ilçe</b></div>
+          <p>{{ group.note }}</p>
+          <div class="pending-tags">
+            {% for district in group.districts %}<span class="pending-tag">{{ district }}</span>{% endfor %}
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section id="akis" class="landing-section workflow-section">
+      <div class="section-heading">
+        <div><div class="eyebrow">AKIŞ</div><h2>Üç adımda üretim.</h2></div>
+        <p>Parsel bilgisini gir; platform veriyi toplar, görselleştirir ve video paketini hazırlar.</p>
+      </div>
+      <div class="workflow-grid">
+        <article><b>01</b><h3>Sorgula</h3><p>İl/ilçe/mahalle ve ada-parsel ya da koordinat gir.</p></article>
+        <article><b>02</b><h3>Doğrula</h3><p>TKGM, Google ve belediye imar kayıtlarını tek ekranda incele.</p></article>
+        <article><b>03</b><h3>Üret</h3><p>Görsel paketi indir, ses profilini seç ve videoyu oluştur.</p></article>
+      </div>
+    </section>
+
+    <section class="landing-cta">
+      <div><div class="eyebrow">HAZIR MISIN?</div><h2>Bir parselle başla.</h2><p>Panele gir; sorgu geçmişin, ses profilin ve video üretimin tek yerde.</p></div>
+      {% if current_user %}<a class="primary" href="/app">Panele git <span>→</span></a>{% else %}<a class="primary" href="/login">Giriş yap <span>→</span></a>{% endif %}
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Parsel AI</span>
+    <span>Bilgi amaçlıdır; resmî tapu/imar belgesi değildir. Kaynak servislerin kullanım koşulları geçerlidir.</span>
+  </footer>
+</body>
+</html>

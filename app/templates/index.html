@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parsel AI · Video üretim paketi</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261206l">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta">
+      <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
+      <a class="quiet-link" href="/queries">Sorgular</a>
+      <a class="quiet-link" href="/profile">Profil</a>
+      {% if current_user.role == 'admin' %}<a class="quiet-link" href="/users">Kullanıcılar</a>{% endif %}
+      <form method="post" action="/logout" class="inline-form"><button class="quiet-link" type="submit">Çıkış</button></form>
+      <span class="topbar-tagline">TKGM · Google Maps · Ajan raporu</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="hero">
+      <div class="eyebrow">ADA / PARSEL → GÖRSEL PAKET</div>
+      <h1>Bir parsel gir.<br><em>Videoyu kuracak malzemeyi al.</em></h1>
+      <p class="lede">TKGM parsel geometrisi, Google uydu görüntüleri, kadastral çizim, sokak görünümü ve ajan brifingi tek pakette.</p>
+      <div class="hero-stats">
+        <div><strong>01</strong><span>Ada / parsel veya koordinat</span></div>
+        <div><strong>02</strong><span>TKGM + Google görselleri</span></div>
+        <div><strong>03</strong><span>Video planı + ZIP</span></div>
+      </div>
+    </section>
+
+    <section class="panel form-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Parsel sorgula</h2>
+          <p>İl / ilçe / mahalle seç, ada-parseli gir. Alternatif olarak koordinat kullan.</p>
+        </div>
+        <span class="pill">canlı TKGM</span>
+      </div>
+
+      <label class="building-name-field">Bina adı <small>opsiyonel · elle girilir</small>
+        <input id="building_name" name="building_name" placeholder="örn. Bina adı" autocomplete="off" maxlength="160">
+        <small>Resmî kayıttan gelmez; yalnızca bu sorgu için kullanılır. Boş bırakırsanız bina adı gösterilmez.</small>
+      </label>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="parcel" type="button">Ada / Parsel</button>
+        <button class="tab" data-tab="coord" type="button">Koordinat</button>
+      </div>
+
+      <form id="parcel-form" class="form-grid">
+        <label>İl
+          <select id="il" name="il_id" required><option value="">Yükleniyor…</option></select>
+        </label>
+        <label>İlçe
+          <select id="ilce" name="ilce_id" required disabled><option value="">Önce il seç</option></select>
+        </label>
+        <label>Mahalle
+          <select id="mahalle" name="mahalle_id" required disabled><option value="">Önce ilçe seç</option></select>
+        </label>
+        <label>Ada
+          <input id="ada" name="ada" inputmode="numeric" placeholder="örn. 458" required>
+        </label>
+        <label>Parsel
+          <input id="parsel" name="parsel" inputmode="numeric" placeholder="örn. 54" required>
+        </label>
+        <div class="form-action">
+          <button class="primary" type="submit">Görsel paketi üret <span>→</span></button>
+        </div>
+      </form>
+
+      <form id="coord-form" class="form-grid hidden">
+        <label>Enlem
+          <input id="lat" name="lat" inputmode="decimal" placeholder="41.0082" required>
+        </label>
+        <label>Boylam
+          <input id="lon" name="lon" inputmode="decimal" placeholder="29.0285" required>
+        </label>
+        <div class="form-action coord-actions">
+          <button class="secondary" type="button" id="use-location">Konumumu kullan</button>
+          <button class="primary" type="submit">Koordinattan üret <span>→</span></button>
+        </div>
+        <div class="coord-map-wrap">
+          <div id="pick-map" class="coord-map"></div>
+          <div class="coord-hint">Haritaya dokun veya konumunu kullan; koordinatlar otomatik dolar.</div>
+        </div>
+      </form>
+
+      <div id="form-status" class="form-status" role="status"></div>
+    </section>
+
+    <section class="capabilities">
+      <article><span>01</span><h3>Uydu + sınır</h3><p>Parsel poligonu Google uydu görüntüsü üzerinde; geniş, yakın ve 16:9 kapak kareleri.</p></article>
+      <article><span>02</span><h3>Kadastral çizim</h3><p>TKGM geometrisinden temiz PNG + SVG pafta; alan, çevre, ölçek ve kuzey oku.</p></article>
+      <article><span>03</span><h3>Ajan brifingi</h3><p>Video sahne planı, konum özeti, imar/risk/değerleme için doğrulama notları.</p></article>
+      <article><span>04</span><h3>İndirilebilir</h3><p>Tüm görseller, JSON veri, storyboard ve rapor tek ZIP dosyasında.</p></article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Parsel AI</span>
+    <span>Bilgilendirme amaçlıdır; resmi tapu/imar belgesi değildir.</span>
+  </footer>
+  <script src="/static/index.js?v=20261206d"></script>
+  {% if google_key %}
+  <script src="https://maps.googleapis.com/maps/api/js?key={{ google_key }}&language=tr&region=TR&callback=initLocationPicker" async defer></script>
+  {% endif %}
+</body>
+</html>

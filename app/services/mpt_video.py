@@ -1,0 +1,249 @@
+import os
+import shutil
+import subprocess
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+
+import httpx
+from PIL import Image, ImageFilter, ImageOps
+
+from . import voice_profiles
+
+MPT_URL = os.getenv("PARSEL_MPT_URL", "http://127.0.0.1:8080/api/v1").rstrip("/")
+MPT_AUDIO_DIR = Path(os.getenv("PARSEL_MPT_AUDIO_DIR", "/home/zfrkrc/yeniproje/MoneyPrinterTurbo/storage/parsel_audio"))
+MPT_AUDIO_URL = os.getenv("PARSEL_MPT_AUDIO_URL", "/MoneyPrinterTurbo/storage/parsel_audio").rstrip("/")
+ASSET_ORDER = [
+    "satellite_context.png",
+    "satellite_wide.png",
+    "satellite_hybrid.png",
+    "satellite_overlay.png",
+    "satellite_overlay_close.png",
+    "satellite_close.png",
+    "streetview.png",
+    "streetview_right.png",
+    "streetview_back.png",
+    "streetview_left.png",
+    "parcel_plan.png",
+    "imar_plan.png",
+    "keos_plan.png",
+    "video_still.png",
+]
+ASPECT_SIZE = {"16:9": (1920, 1080), "9:16": (1080, 1920)}
+
+
+def _num(value: Any) -> str:
+    try:
+        return f"{float(value):,.0f}".replace(",", ".")
+    except Exception:
+        return str(value)
+
+
+def narration(data: dict[str, Any]) -> str:
+    parcel = data.get("parcel") or {}
+    info = data.get("geometry") or {}
+    zoning = data.get("zoning") or data.get("keos") or {}
+    plan = (zoning.get("plan") or [{}])[0]
+    source = zoning.get("source") or "Belediye imar kaydı"
+    area = info.get("area_m2")
+    floor = plan.get("max_floors")
+    label = plan.get("label") or "plan fonksiyonu"
+    building = data.get("building_name")
+    text = (
+        f"{building + ' olarak bilinen ' if building else ''}{parcel.get('il')} {parcel.get('ilce')} {parcel.get('mahalle')} mahallesinde, "
+        f"{parcel.get('ada')} ada {parcel.get('parsel')} parsel. "
+        f"Yaklaşık {_num(area)} metrekarelik bu parselin TKGM kadastral sınırlarını, "
+        "uydu görüntülerini ve sokak çevresini birlikte görüyoruz. "
+        f"{source} kaydında plan fonksiyonu {label} olarak görünüyor"
+    )
+    if floor:
+        text += f"; kayıtta maksimum {floor:g} kat bilgisi yer alıyor"
+    taks = zoning.get("taks")
+    kaks = zoning.get("kaks")
+    ratios = []
+    if taks is not None:
+        ratios.append(f"TAKS {taks:g}")
+    if kaks is not None:
+        ratios.append(f"KAKS {kaks:g}")
+    if ratios:
+        text += "; " + ", ".join(ratios) + " bilgisi yer alıyor"
+    else:
+        text += ". TAKS ve KAKS değerleri bu kayıtta bulunmuyor"
+    text += ". Bu bilgiler yalnızca bilgi amaçlıdır; resmî imar durumu için ilgili belediyeden onaylı imar çekmesi alınmalıdır."
+    return text
+
+
+def _verticalize(source: Path, output: Path) -> None:
+    image = Image.open(source).convert("RGB")
+    width, height = 1080, 1920
+    background = ImageOps.fit(image, (width, height), method=Image.Resampling.LANCZOS)
+    background = background.filter(ImageFilter.GaussianBlur(28))
+    overlay = Image.new("RGBA", (width, height), (3, 8, 18, 150))
+    background = Image.alpha_composite(background.convert("RGBA"), overlay).convert("RGB")
+    foreground = ImageOps.contain(image, (width, height), method=Image.Resampling.LANCZOS)
+    x = (width - foreground.width) // 2
+    y = (height - foreground.height) // 2
+    background.paste(foreground, (x, y))
+    background.save(output, "PNG", optimize=True)
+
+
+def _upload(path: Path, name: str) -> str:
+    with httpx.Client(timeout=90, follow_redirects=True) as client:
+        with path.open("rb") as handle:
+            response = client.post(
+                f"{MPT_URL}/video_materials",
+                files={"file": (name, handle, "image/png")},
+            )
+        response.raise_for_status()
+        return response.json()["data"]["file"]
+
+
+def _payload(data: dict[str, Any], aspect: str, materials: list[str], script: str, custom_audio_file: str | None = None) -> dict[str, Any]:
+    payload = {
+        "video_subject": f"{(data.get('parcel') or {}).get('ada')}/{(data.get('parcel') or {}).get('parsel')} parsel",
+        "video_script": script,
+        "video_language": "tr-TR",
+        "video_aspect": aspect,
+        "video_fit_mode": "cover",
+        "video_concat_mode": "sequential",
+        "video_transition_mode": None,
+        "video_clip_duration": 6,
+        "video_clip_speed": 1.0,
+        "match_materials_to_script": False,
+        "video_count": 1,
+        "video_source": "local",
+        "video_materials": [{"provider": "local", "url": item, "duration": 0} for item in materials],
+        "voice_name": "tr-TR-EmelNeural-Female",
+        "voice_volume": 1.0,
+        "voice_rate": 0.85,
+        "bgm_type": "",
+        "bgm_volume": 0.0,
+        "subtitle_enabled": True,
+        "subtitle_position": "bottom",
+        "font_name": "MicrosoftYaHeiBold.ttc",
+        "text_fore_color": "#FFFFFF",
+        "text_background_color": False,
+        "font_size": 60,
+        "stroke_color": "#000000",
+        "stroke_width": 1.5,
+        "n_threads": 4,
+        "paragraph_number": 1,
+    }
+    if custom_audio_file:
+        payload["custom_audio_file"] = custom_audio_file
+    return payload
+
+
+def _replace_audio(video_path: Path, audio_path: Path) -> None:
+    temp = video_path.with_suffix(".mix.mp4")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg bulunamadı.")
+    result = subprocess.run(
+        [
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(video_path), "-i", str(audio_path),
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "copy", "-c:a", "aac", "-shortest", str(temp),
+        ],
+        capture_output=True, text=True, timeout=300,
+    )
+    if result.returncode != 0 or not temp.is_file():
+        raise RuntimeError((result.stderr or "Ses profili videosu birleştirilemedi.").strip()[:300])
+    temp.replace(video_path)
+
+
+def generate(
+    job_id: str,
+    data: dict[str, Any],
+    data_dir: Path,
+    aspect: str,
+    on_update: Callable[[dict[str, Any]], None],
+    voice_profile: str | None = None,
+    voice_profile_name: str | None = None,
+) -> dict[str, Any]:
+    if aspect not in ASPECT_SIZE:
+        raise ValueError("Desteklenmeyen video oranı.")
+    job_dir = data_dir / "jobs" / job_id
+    assets_dir = job_dir / "assets"
+    source_files = [assets_dir / name for name in ASSET_ORDER if (assets_dir / name).is_file()]
+    if not source_files:
+        raise RuntimeError("Video için görsel bulunamadı.")
+
+    temp_dir = assets_dir / f".mpt-{aspect.replace(':', '-')}"
+    shutil.rmtree(temp_dir, ignore_errors=True)
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    upload_paths = source_files
+    if aspect == "9:16":
+        upload_paths = []
+        for index, source in enumerate(source_files, start=1):
+            target = temp_dir / f"{index:02d}_{source.name}"
+            _verticalize(source, target)
+            upload_paths.append(target)
+
+    try:
+        uploaded = []
+        for index, path in enumerate(upload_paths, start=1):
+            on_update({"status": "processing", "progress": 4, "message": "Görseller yükleniyor"})
+            uploaded.append(_upload(path, f"{job_id}_{aspect.replace(':', '-')}_{index}_{path.name}"))
+        script = narration(data)
+        profile_audio_path = None
+        if voice_profile:
+            on_update({"status": "processing", "progress": 6, "message": "Ses profiliyle anlatım üretiliyor"})
+            audio = voice_profiles.synthesize(script, voice_profile, "tr", 0.95)
+            if not audio:
+                raise RuntimeError("Seçili ses profiliyle anlatım üretilemedi.")
+            MPT_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+            profile_audio_path = MPT_AUDIO_DIR / f"{job_id}_{aspect.replace(':', '-')}_{uuid.uuid4().hex}.wav"
+            profile_audio_path.write_bytes(audio)
+        on_update({"status": "processing", "progress": 8, "message": "Video kuyruğa alınıyor"})
+        with httpx.Client(timeout=60, follow_redirects=True) as client:
+            response = client.post(f"{MPT_URL}/videos", json=_payload(data, aspect, uploaded, script))
+            response.raise_for_status()
+            task_id = response.json()["data"]["task_id"]
+        on_update({"status": "processing", "progress": 10, "task_id": task_id, "message": "Ses ve video hazırlanıyor"})
+
+        started = time.time()
+        while time.time() - started < 900:
+            time.sleep(5)
+            with httpx.Client(timeout=30, follow_redirects=True) as client:
+                response = client.get(f"{MPT_URL}/tasks/{task_id}")
+                response.raise_for_status()
+                task = response.json().get("data") or {}
+            state = task.get("state")
+            if state == -1 or task.get("error"):
+                raise RuntimeError(task.get("error") or "MoneyPrinterTurbo görevi başarısız oldu.")
+            progress = int(task.get("progress") or 0)
+            on_update({"status": "processing", "progress": max(10, progress), "task_id": task_id, "message": task.get("message") or "Video işleniyor"})
+            if state == 1:
+                videos = task.get("videos") or []
+                if not videos:
+                    raise RuntimeError("MoneyPrinterTurbo video dosyası döndürmedi.")
+                relative = videos[0].removeprefix("/tasks/").removeprefix("tasks/")
+                with httpx.Client(timeout=300, follow_redirects=True) as client:
+                    video_response = client.get(f"{MPT_URL}/download/{relative}")
+                    video_response.raise_for_status()
+                filename = "parsel_video.mp4" if aspect == "16:9" else "parsel_video_vertical.mp4"
+                target = assets_dir / filename
+                target.write_bytes(video_response.content)
+                if profile_audio_path:
+                    on_update({"status": "processing", "progress": 92, "message": "Ses profili ve altyazı birleştiriliyor"})
+                    _replace_audio(target, profile_audio_path)
+                width, height = ASPECT_SIZE[aspect]
+                return {
+                    "status": "done",
+                    "file": filename,
+                    "task_id": task_id,
+                    "aspect": aspect,
+                    "width": width,
+                    "height": height,
+                    "duration": task.get("audio_duration") or 0,
+                    "narration": script,
+                    "provider": "MoneyPrinterTurbo",
+                    "voice_profile": voice_profile or None,
+                    "voice_profile_name": voice_profile_name or None,
+                }
+        raise RuntimeError("MoneyPrinterTurbo video zaman aşımına uğradı.")
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)

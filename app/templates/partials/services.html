@@ -1,0 +1,13 @@
+<div class="service-grid">
+  {% for service in services %}
+  <a class="service-card" href="{{ service.url }}" {% if service.url.startswith('http') %}target="_blank" rel="noopener"{% endif %}>
+    <div class="service-mark tone-{{ service.tone }}">{{ service.mark }}</div>
+    <div class="service-copy">
+      <div class="service-topline"><span>{{ service.category }}</span><b>Entegre</b></div>
+      <strong>{{ service.name }}</strong>
+      <small>{{ service.description }}</small>
+    </div>
+    <span class="service-arrow">↗</span>
+  </a>
+  {% endfor %}
+</div>

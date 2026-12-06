@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sorgular · Parsel AI</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261206l">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta">
+      <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
+      <a class="quiet-link" href="/app">Yeni sorgu</a>
+      <a class="quiet-link" href="/profile">Profil</a>
+      {% if current_user.role == 'admin' %}<a class="quiet-link" href="/users">Kullanıcılar</a>{% endif %}
+      <form method="post" action="/logout" class="inline-form"><button class="quiet-link" type="submit">Çıkış</button></form>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="job-head">
+      <div>
+        <div class="eyebrow">SORGU GEÇMİŞİ</div>
+        <h1>{% if current_user.role == 'admin' %}Tüm sorgular{% else %}Sorgularım{% endif %}</h1>
+        <p>{% if current_user.role == 'admin' %}Admin olarak tüm kullanıcıların sorgularını görüyorsun.{% else %}Yalnızca kendi oluşturduğun sorguları görüyorsun.{% endif %}</p>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div><h2>{{ jobs|length }} kayıt</h2><p>En yeni sorgular önce gösterilir.</p></div>
+        <span class="pill">admin + user</span>
+      </div>
+      {% if jobs %}
+      <div class="query-list">
+        {% for item in jobs %}
+        <a class="query-row" href="/jobs/{{ item.id }}">
+          <div class="query-main">
+            <strong>Ada {{ item.parcel.ada or '—' }} / Parsel {{ item.parcel.parsel or '—' }}</strong>
+            <span>{{ item.parcel.il or '—' }} / {{ item.parcel.ilce or '—' }} / {{ item.parcel.mahalle or '—' }}</span>
+          </div>
+          <div class="query-meta"><span class="status-dot {{ item.status }}"></span>{{ item.status }}</div>
+          <div class="query-owner">{{ item.owner or '—' }}</div>
+          <div class="query-date">{{ item.created_at[:16].replace('T', ' ') }}</div>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="fineprint">Henüz sorgu yok. Ana sayfadan yeni bir parsel sorgula.</p>
+      {% endif %}
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Parsel AI</span>
+    <span>Bilgilendirme amaçlıdır; resmi tapu/imar belgesi değildir.</span>
+  </footer>
+</body>
+</html>

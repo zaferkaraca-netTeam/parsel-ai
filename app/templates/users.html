@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kullanıcılar · Parsel AI</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261206l">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta">
+      <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
+      <a class="quiet-link" href="/queries">Sorgular</a>
+      <a class="quiet-link" href="/profile">Profil</a>
+      <form method="post" action="/logout" class="inline-form"><button class="quiet-link" type="submit">Çıkış</button></form>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="job-head">
+      <div><div class="eyebrow">ADMIN · SES EŞLEŞTİRME</div><h1>Kullanıcılar</h1><p>Kullanıcıya hangi ses profilinin atanacağını seç.</p></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><h2>{{ users|length }} kullanıcı</h2><p>Profil ataması video seslendirmesinde kullanılacak.</p></div><span class="pill">admin</span></div>
+      <div class="user-list">
+        {% for item in users %}
+        <div class="user-row">
+          <div class="user-main"><strong>{{ item.display_name or item.username }}</strong><span>{{ item.username }} · {{ item.role }}</span></div>
+          <form method="post" action="/users/{{ item.username }}/voice-profile" class="user-profile-form">
+            <select name="profile_id">
+              <option value="">— Ses profili yok —</option>
+              {% for profile in profiles %}
+              <option value="{{ profile.id }}" {% if profile.id == item.voice_profile %}selected{% endif %}>{{ profile.name }} · {{ profile.id[:8] }}</option>
+              {% endfor %}
+            </select>
+            <button class="primary" type="submit">Ata</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% if not profiles %}<p class="fineprint">Ses servisinden profil listesi alınamadı. Önce Profil sayfasından referans ses oluştur.</p>{% endif %}
+    </section>
+  </main>
+  <footer class="footer"><span>Parsel AI</span><span>Ses profili eşleştirmesi yalnızca admin tarafından yönetilir.</span></footer>
+</body>
+</html>

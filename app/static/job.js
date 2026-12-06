@@ -1,0 +1,176 @@
+const jobId = window.PARSEL_JOB_ID;
+const jobData = window.PARSEL_DATA;
+const statusLabel = document.getElementById("job-status-label");
+const progressPanel = document.getElementById("progress-panel");
+const progressStep = document.getElementById("progress-step");
+const errorPanel = document.getElementById("error-panel");
+const errorText = document.getElementById("error-text");
+
+function showError(message) {
+  if (errorPanel) errorPanel.classList.remove("hidden");
+  if (errorText) errorText.textContent = message;
+  if (progressPanel) progressPanel.classList.add("hidden");
+  if (statusLabel) statusLabel.textContent = "hata";
+}
+
+function setStep(text) {
+  if (progressStep) progressStep.textContent = text;
+}
+
+async function poll() {
+  try {
+    const response = await fetch(`/api/jobs/${jobId}`);
+    const data = await response.json();
+    if (statusLabel) statusLabel.textContent = data.status === "done" ? "tamamlandı" : data.status;
+    if (data.status === "done") {
+      window.location.reload();
+      return;
+    }
+    if (data.status === "failed") {
+      showError(data.error || "Bilinmeyen hata.");
+      return;
+    }
+    setStep(data.step || "İşleniyor…");
+    setTimeout(poll, 1800);
+  } catch (error) {
+    setStep("Bağlantı yeniden kuruluyor…");
+    setTimeout(poll, 3500);
+  }
+}
+
+if (!jobData) {
+  setTimeout(poll, 1200);
+}
+
+if (jobData) {
+  setTimeout(() => {
+    const fallback = document.querySelector(".map-fallback");
+    const map = document.getElementById("parcel-map");
+    if (fallback && map && !map.querySelector("*")) fallback.classList.add("show");
+  }, 4000);
+}
+
+function initParcelMap() {
+  if (!jobData) return;
+  const container = document.getElementById("parcel-map");
+  const fallback = document.querySelector(".map-fallback");
+  if (!container || !window.google || !window.google.maps) {
+    if (fallback) fallback.classList.add("show");
+    return;
+  }
+  try {
+    const center = { lat: jobData.geometry.center.lat, lng: jobData.geometry.center.lon };
+    const map = new google.maps.Map(container, {
+      center,
+      zoom: 17,
+      mapTypeId: "satellite",
+      tilt: 0,
+      streetViewControl: true,
+      fullscreenControl: true,
+      mapTypeControl: false,
+      zoomControl: true,
+    });
+    const paths = (jobData.geometry.ring || []).map(([lon, lat]) => ({ lat, lng: lon }));
+    const polygon = new google.maps.Polygon({
+      paths,
+      strokeColor: "#ff5b48",
+      strokeOpacity: 1,
+      strokeWeight: 3,
+      fillColor: "#ff5b48",
+      fillOpacity: 0.18,
+    });
+    polygon.setMap(map);
+    const bounds = new google.maps.LatLngBounds();
+    paths.forEach((point) => bounds.extend(point));
+    if (!bounds.isEmpty()) map.fitBounds(bounds, 40);
+    google.maps.event.addListenerOnce(map, "idle", () => {
+      if (fallback) fallback.classList.remove("show");
+    });
+  } catch (error) {
+    if (fallback) fallback.classList.add("show");
+  }
+}
+
+function setVideoStatus(aspect, text, progress, stage) {
+  document.querySelectorAll("[data-video-box]").forEach((element) => {
+    if (element.dataset.videoBox === aspect) element.classList.remove("hidden");
+  });
+  document.querySelectorAll(".video-generate").forEach((element) => {
+    if (element.dataset.aspect === aspect) element.hidden = true;
+  });
+  document.querySelectorAll("[data-video-state]").forEach((element) => {
+    if (element.dataset.videoState === aspect) element.textContent = text;
+  });
+  document.querySelectorAll("[data-video-bar]").forEach((element) => {
+    if (element.dataset.videoBar === aspect) element.style.width = `${progress || 0}%`;
+  });
+  document.querySelectorAll("[data-video-stage]").forEach((element) => {
+    if (element.dataset.videoStage === aspect && stage) element.textContent = stage;
+  });
+}
+
+function progressStage(progress) {
+  if (progress >= 90) return "Ses profili ve altyazı birleştiriliyor";
+  if (progress >= 50) return "Video birleştiriliyor";
+  if (progress >= 40) return "Görseller işleniyor";
+  if (progress >= 10) return "Ses ve anlatım hazırlanıyor";
+  return "Kuyruğa alındı";
+}
+
+async function pollVideo() {
+  try {
+    const response = await fetch(`/api/jobs/${jobId}`);
+    const data = await response.json();
+    const variants = (data.result && data.result.video_variants) || {};
+    let active = false;
+    for (const [aspect, variant] of Object.entries(variants)) {
+      if (variant.status === "done") {
+        window.location.reload();
+        return;
+      }
+      if (variant.status === "failed") {
+        window.location.reload();
+        return;
+      }
+      if (variant.status === "queued" || variant.status === "processing") {
+        active = true;
+        const stage = variant.message && variant.message !== "Video işleniyor"
+          ? variant.message
+          : progressStage(variant.progress || 0);
+        setVideoStatus(aspect, `${variant.progress || 0}%`, variant.progress || 0, stage);
+      }
+    }
+    if (active) setTimeout(pollVideo, 2500);
+  } catch (error) {
+    setTimeout(pollVideo, 4000);
+  }
+}
+
+async function generateVideo(aspect, button) {
+  if (button) button.disabled = true;
+  setVideoStatus(aspect, "0%", 0, "Kuyruğa alındı");
+  try {
+    const response = await fetch(`/api/jobs/${jobId}/video`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ aspect }),
+    });
+    if (!response.ok) throw new Error("Video başlatılamadı.");
+    setVideoStatus(aspect, "0%", 0, "Kuyruğa alındı");
+    setTimeout(pollVideo, 1800);
+  } catch (error) {
+    setVideoStatus(aspect, "hata");
+    if (button) button.disabled = false;
+  }
+}
+
+document.querySelectorAll(".video-generate").forEach((button) => {
+  button.addEventListener("click", () => generateVideo(button.dataset.aspect, button));
+});
+
+if (jobData) {
+  const initialVariants = (window.PARSEL_VIDEO_VARIANTS && Object.values(window.PARSEL_VIDEO_VARIANTS)) || [];
+  if (initialVariants.some((variant) => variant.status === "queued" || variant.status === "processing")) {
+    setTimeout(pollVideo, 1800);
+  }
+}

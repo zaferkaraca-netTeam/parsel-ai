@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ job.id[:8] }} · Parsel AI</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261206l">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta">
+      <span class="status-dot {{ job.status }}"></span>
+      <span id="job-status-label">{{ job.status }}</span>
+      <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
+      <a class="quiet-link" href="/queries">Sorgular</a>
+      <a class="quiet-link" href="/profile">Profil</a>
+      {% if current_user.role == 'admin' %}<a class="quiet-link" href="/users">Kullanıcılar</a>{% endif %}
+      <a class="quiet-link" href="/app">Yeni sorgu</a>
+      <form method="post" action="/logout" class="inline-form"><button class="quiet-link" type="submit">Çıkış</button></form>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="job-head">
+      <div>
+        <div class="eyebrow">İŞ {{ job.id[:8] | upper }}</div>
+        <h1 id="job-title">
+          {% if result %}{% if result.building_name %}{{ result.building_name }}{% else %}Ada {{ result.parcel.ada }} / Parsel {{ result.parcel.parsel }}{% endif %}{% else %}Parsel işleniyor{% endif %}
+        </h1>
+        <p id="job-subtitle">
+          {% if result %}{% if result.building_name %}Ada {{ result.parcel.ada }} / Parsel {{ result.parcel.parsel }} · {% endif %}{{ result.parcel.il }} / {{ result.parcel.ilce }} / {{ result.parcel.mahalle }}{% else %}TKGM ve görsel kaynaklar hazırlanıyor…{% endif %}
+        </p>
+      </div>
+      {% if result %}
+      <a class="primary download" href="/jobs/{{ job.id }}/download/bundle.zip">ZIP indir <span>↓</span></a>
+      {% endif %}
+    </section>
+
+    <section id="progress-panel" class="panel progress-panel {% if job.status in ['done', 'failed'] %}hidden{% endif %}">
+      <div class="spinner"></div>
+      <div>
+        <h2 id="progress-step">{{ job.step }}</h2>
+        <p>Bu işlem genellikle 30–90 saniye sürer. Sayfa açık kalabilir.</p>
+      </div>
+    </section>
+
+    <section id="error-panel" class="panel error-panel {% if job.status != 'failed' %}hidden{% endif %}">
+      <h2>İş tamamlanamadı</h2>
+      <p id="error-text">{{ job.error or 'Bilinmeyen hata.' }}</p>
+    </section>
+
+    {% if result %}
+    <section class="summary-grid">
+      <article class="metric"><span>ALAN</span><strong>{{ "{:,.0f}".format(result.geometry.area_m2).replace(",", ".") }}</strong><small>m²</small></article>
+      <article class="metric"><span>ÇEVRE</span><strong>{{ "{:,.0f}".format(result.geometry.perimeter_m).replace(",", ".") }}</strong><small>m</small></article>
+      {% if result.building_name %}<article class="metric"><span>BİNA</span><strong class="text">{{ result.building_name }}</strong></article>{% endif %}
+      <article class="metric"><span>NİTELİK</span><strong class="text">{{ result.parcel.nitelik or '—' }}</strong></article>
+      <article class="metric"><span>KÖŞE</span><strong>{{ result.geometry.vertex_count }}</strong><small>nokta</small></article>
+    </section>
+
+    {% set zoning = result.get('zoning') or result.get('keos') or {} %}
+    {% if zoning %}
+    <section class="panel imar-panel">
+      <div class="panel-head compact">
+        <h2>İmar / plan bilgisi</h2>
+        <span class="pill">{{ zoning.source or 'belediye kaydı' }}</span>
+      </div>
+      {% if zoning.status == 'found' %}
+      <div class="mini-list">
+        <div><span>İmar kaydı</span><strong>{{ zoning.parcel.adaparsel or '—' }}</strong></div>
+        <div><span>İdari / tapu mahallesi</span><strong>{{ zoning.parcel.idari_mahalle or '—' }} / {{ zoning.parcel.tapu_mahalle or '—' }}</strong></div>
+        <div><span>İmar kaydı alanı</span><strong>{% if zoning.parcel.alan_m2 %}{{ "{:,.0f}".format(zoning.parcel.alan_m2).replace(",", ".") }} m²{% else %}—{% endif %}</strong></div>
+        {% set taks = zoning.get('taks') %}
+        {% set kaks = zoning.get('kaks') %}
+        <div><span>TAKS / KAKS</span><strong>{% if taks is none and kaks is none %}İmar kaydında yok{% else %}{% if taks is not none %}TAKS {{ "{:g}".format(taks).replace(".", ",") }}{% endif %}{% if taks is not none and kaks is not none %} · {% endif %}{% if kaks is not none %}KAKS {{ "{:g}".format(kaks).replace(".", ",") }}{% endif %}{% endif %}</strong></div>
+      </div>
+      {% if zoning.plan %}
+      <div class="mini-list">
+        {% for plan in zoning.plan %}
+        <div>
+          <span>{{ plan.label or 'Plan fonksiyonu' }}</span>
+          <strong>{% if plan.code %}{{ plan.code }}{% if plan.max_floors or plan.area_m2 %} · {% endif %}{% endif %}{% if plan.max_floors %}maks. {{ plan.max_floors|int }} kat{% if plan.area_m2 %} · {% endif %}{% endif %}{% if plan.area_m2 %}{{ "{:,.0f}".format(plan.area_m2).replace(",", ".") }} m²{% endif %}{% if not plan.code and not plan.max_floors and not plan.area_m2 %}—{% endif %}</strong>
+        </div>
+        {% if plan.construction_order %}<div><span>İnşaat nizamı</span><strong>{{ plan.construction_order }}</strong></div>{% endif %}
+        {% if plan.plan_name %}<div><span>Plan</span><strong>{{ plan.plan_name }}</strong></div>{% endif %}
+        {% if plan.front_garden %}<div><span>Ön / yan / arka bahçe</span><strong>{{ plan.front_garden }} / {{ plan.side_garden or '-' }} / {{ plan.rear_garden or '-' }}</strong></div>{% endif %}
+        {% endfor %}
+      </div>
+      {% if zoning.restrictions %}
+      <div class="mini-list">
+        {% for item in zoning.restrictions %}
+        <div><span>{{ item.label or 'Kısıtlama' }}</span><strong>{{ item.description or '—' }}</strong></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% else %}
+      <p class="fineprint">İmar kaydı bulundu ancak plan fonksiyonu okunamadı. Resmî imar çekmesi gerekir.</p>
+      {% endif %}
+      {% else %}
+      <p class="fineprint">{{ zoning.reason or "İmar kaydı bulunamadı." }}</p>
+      {% endif %}
+      <p class="fineprint">{{ zoning.disclaimer or 'İmar kaydı bilgi amaçlıdır; resmî işlemlerde kullanılamaz.' }}{% if zoning.url %} <a href="{{ zoning.url }}" target="_blank" rel="noopener">Kaynak ↗</a>{% endif %}</p>
+    </section>
+    {% endif %}
+    {% set variants = video_variants or {} %}
+    <section class="panel video-panel" id="video-actions">
+      <div class="panel-head">
+        <div><h2>Video üretimi</h2><p>MoneyPrinterTurbo ile sesli, altyazılı tanıtım videosu. Ses profili: <a href="/profile">{{ current_user.voice_profile_name or 'Varsayılan (Emel)' }}</a></p></div>
+        <span class="pill">16:9 / 9:16</span>
+      </div>
+      <div class="video-actions">
+        {% for aspect in ['16:9', '9:16'] %}
+        {% set v = variants.get(aspect, {}) %}
+        <div class="video-action">
+          <div><strong>{{ '16:9 Tanıtım' if aspect == '16:9' else '9:16 Shorts / Reels' }}</strong><small>{{ 'YouTube / web' if aspect == '16:9' else 'Instagram / TikTok' }}</small></div>
+          <div class="video-action-state" data-aspect="{{ aspect }}">
+            {% if v.status == 'done' %}
+            <span class="pill">hazır</span><a class="quiet-link" href="/jobs/{{ job.id }}/download/{{ v.file }}" download>MP4 ↓</a>
+            {% elif v.status in ['queued', 'processing'] %}
+            <div class="video-progress-box" data-video-box="{{ aspect }}">
+              <div class="video-progress-top"><span data-video-stage="{{ aspect }}">{{ v.message or 'Video işleniyor' }}</span><b data-video-state="{{ aspect }}">{{ v.progress or 0 }}%</b></div>
+              <div class="video-progress-track"><i data-video-bar="{{ aspect }}" style="width: {{ v.progress or 0 }}%"></i></div>
+            </div>
+            {% elif v.status == 'failed' %}
+            <span class="video-error" data-video-state="{{ aspect }}">{{ v.error or 'Hata' }}</span><button class="primary video-generate" data-aspect="{{ aspect }}">Tekrar dene</button>
+            <div class="video-progress-box hidden" data-video-box="{{ aspect }}">
+              <div class="video-progress-top"><span data-video-stage="{{ aspect }}">Kuyruğa alındı</span><b data-video-state="{{ aspect }}">0%</b></div>
+              <div class="video-progress-track"><i data-video-bar="{{ aspect }}" style="width: 0%"></i></div>
+            </div>
+            {% else %}
+            <button class="primary video-generate" data-aspect="{{ aspect }}">Üret</button>
+            <div class="video-progress-box hidden" data-video-box="{{ aspect }}">
+              <div class="video-progress-top"><span data-video-stage="{{ aspect }}">Kuyruğa alındı</span><b data-video-state="{{ aspect }}">0%</b></div>
+              <div class="video-progress-track"><i data-video-bar="{{ aspect }}" style="width: 0%"></i></div>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    {% for aspect in ['16:9', '9:16'] %}
+    {% set v = variants.get(aspect, {}) %}
+    {% if v.status == 'done' and v.file %}
+    <section class="panel video-panel">
+      <div class="panel-head">
+        <div><h2>{{ '16:9 Tanıtım videosu' if aspect == '16:9' else '9:16 Shorts / Reels' }}</h2><p>{{ v.provider or 'MoneyPrinterTurbo' }} · {{ aspect }} · {{ (v.duration or 0)|round(1) }} sn{% if v.voice_profile_name %} · Ses: {{ v.voice_profile_name }}{% endif %}</p></div>
+        <a class="quiet-link" href="/jobs/{{ job.id }}/download/{{ v.file }}" download>MP4 indir ↓</a>
+      </div>
+      <video src="/jobs/{{ job.id }}/files/{{ v.file }}" controls playsinline preload="metadata"></video>
+      <p class="fineprint">Seslendirme ve altyazı otomatik üretilmiştir. Veriler bilgi amaçlıdır; resmî imar/tapu belgesi değildir.</p>
+    </section>
+    {% endif %}
+    {% endfor %}
+
+    <section class="content-grid">
+      <div class="panel map-panel">
+        <div class="panel-head compact">
+          <h2>Parsel haritası</h2>
+          <span class="pill">Google uydu</span>
+        </div>
+        <div id="parcel-map" class="map"></div>
+        <div class="map-fallback">
+          <img src="/jobs/{{ job.id }}/files/satellite_overlay.png" alt="Parsel uydu görüntüsü">
+        </div>
+        <div class="map-caption">
+          <span>{{ result.location.formatted_address or 'Adres bulunamadı' }}</span>
+          <span>{{ result.geometry.center.lat }}, {{ result.geometry.center.lon }}</span>
+        </div>
+      </div>
+
+      <aside class="panel report-panel">
+        <div class="panel-head compact">
+          <h2>Ajan özeti</h2>
+          <span class="pill">{{ result.agent.generated_by or 'ajan' }}</span>
+        </div>
+        <p class="agent-summary">{{ result.agent.summary }}</p>
+        <div class="mini-list">
+          <div><span>Rakım</span><strong>{{ result.location.elevation or '—' }} m</strong></div>
+          <div><span>Yakın yer</span><strong>{% if result.nearby_places %}{{ result.nearby_places|length }}{% else %}—{% endif %}</strong></div>
+          <div><span>Görsel</span><strong>{{ result.assets|length }}</strong></div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div><h2>Görsel üretim paketi</h2><p>Video kurgusunda doğrudan kullanılabilir dosyalar.</p></div>
+        <a class="quiet-link" href="/jobs/{{ job.id }}/download/report.md">Raporu aç</a>
+      </div>
+      <div class="asset-grid">
+        {% for asset in assets if not asset.name.endswith('.mp4') %}
+        <a class="asset-card" href="{{ asset.url }}" target="_blank" rel="noopener">
+          {% if asset.name.endswith('.mp4') %}
+          <video src="{{ asset.url }}" controls muted loop preload="metadata"></video>
+          {% elif asset.name.endswith('.png') %}
+          <img src="{{ asset.url }}" alt="{{ asset.label }}" loading="lazy">
+          {% else %}
+          <div class="file-tile">SVG</div>
+          {% endif %}
+          <div><strong>{{ asset.label }}</strong><small>{{ asset.name }}</small></div>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="content-grid">
+      <div class="panel story-panel">
+        <div class="panel-head compact"><h2>Video sahne planı</h2><span class="pill">{{ result.storyboard.scenes|length }} sahne</span></div>
+        <ol class="scene-list">
+          {% for scene in result.storyboard.scenes %}
+          <li>
+            <div class="scene-no">{{ "%02d"|format(loop.index) }}</div>
+            <div><strong>{{ scene.title }}</strong><p>{{ scene.description }}</p><small>{{ scene.asset }}</small></div>
+          </li>
+          {% endfor %}
+        </ol>
+      </div>
+      <div class="panel source-panel">
+        <div class="panel-head compact"><h2>Kaynaklar</h2><span class="pill">doğrula</span></div>
+        <ul class="source-list">
+          {% for source in result.sources %}
+          <li><a href="{{ source.url }}" target="_blank" rel="noopener">{{ source.name }} <span>↗</span></a></li>
+          {% endfor %}
+        </ul>
+        <p class="fineprint">TKGM ve Google verileri kendi kullanım koşullarına tabidir. Tapu malik bilgisi bu araçta yer almaz.</p>
+      </div>
+    </section>
+
+    <section class="panel report-body">
+      {{ report_html | safe }}
+    </section>
+    {% endif %}
+  </main>
+
+  <footer class="footer">
+    <span>Parsel AI</span>
+    <span>Bilgilendirme amaçlıdır; resmi tapu/imar belgesi değildir.</span>
+  </footer>
+
+  {% if result %}
+  <script>
+    window.PARSEL_JOB_ID = {{ job.id | tojson }};
+    window.PARSEL_DATA = {{ result | tojson }};
+    window.PARSEL_VIDEO_VARIANTS = {{ video_variants | tojson }};
+    window.PARSEL_MAPS_KEY = {{ google_key | tojson }};
+  </script>
+  {% else %}
+  <script>window.PARSEL_JOB_ID = {{ job.id | tojson }};</script>
+  {% endif %}
+  <script src="/static/job.js?v=20261206f"></script>
+  {% if result %}
+  <script src="https://maps.googleapis.com/maps/api/js?key={{ google_key }}&language=tr&region=TR&callback=initParcelMap" async defer></script>
+  {% endif %}
+</body>
+</html>
