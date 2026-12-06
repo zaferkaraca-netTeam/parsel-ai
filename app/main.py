@@ -1139,6 +1139,24 @@ def user_voice_profile(
     return RedirectResponse("/users", status_code=303)
 
 
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(
+        BASE_DIR / "static" / "favicon.ico",
+        media_type="image/x-icon",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
+
+
+@app.get("/apple-touch-icon.png")
+def apple_touch_icon():
+    return FileResponse(
+        BASE_DIR / "static" / "apple-touch-icon.png",
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {
