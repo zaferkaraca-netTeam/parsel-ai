@@ -19,7 +19,7 @@ from urllib.parse import quote, urlencode
 import markdown
 from PIL import Image
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -1139,6 +1139,39 @@ def user_voice_profile(
     return RedirectResponse("/users", status_code=303)
 
 
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def robots():
+    body = "\n".join([
+        "User-agent: *",
+        "Allow: /$",
+        "Allow: /static/",
+        "Disallow: /app",
+        "Disallow: /queries",
+        "Disallow: /users",
+        "Disallow: /profile",
+        "Disallow: /jobs/",
+        "Disallow: /api/",
+        "Disallow: /login",
+        "",
+        "Sitemap: https://parsel.zk.net.tr/sitemap.xml",
+        "",
+    ])
+    return PlainTextResponse(body, headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/sitemap.xml")
+def sitemap():
+    today = now().split("T", 1)[0]
+    body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        '  <url><loc>https://parsel.zk.net.tr/</loc>'
+        f'<lastmod>{today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n'
+        '</urlset>\n'
+    )
+    return Response(body, media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.get("/favicon.ico")
 def favicon():
     return FileResponse(
@@ -1155,6 +1188,16 @@ def apple_touch_icon():
         media_type="image/png",
         headers={"Cache-Control": "public, max-age=604800"},
     )
+
+
+@app.middleware("http")
+async def seo_headers(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    private = path == "/login" or path.startswith(("/app", "/queries", "/users", "/profile", "/jobs", "/api"))
+    if private:
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
 
 
 @app.get("/health")
