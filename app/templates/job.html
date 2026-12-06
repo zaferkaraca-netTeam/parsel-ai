@@ -11,8 +11,7 @@
   <header class="topbar">
     <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
     <div class="topbar-meta">
-      <span class="status-dot {{ job.status }}"></span>
-      <span id="job-status-label">{{ job.status }}</span>
+      <span class="status-badge {{ job.status }}" id="job-status-badge"><span class="status-dot {{ job.status }}"></span><span id="job-status-label">{{ status_label(job.status) }}</span></span>
       <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
       <a class="quiet-link" href="/queries">Sorgular</a>
       <a class="quiet-link" href="/profile">Profil</a>
@@ -27,10 +26,10 @@
       <div>
         <div class="eyebrow">İŞ {{ job.id[:8] | upper }}</div>
         <h1 id="job-title">
-          {% if result %}{% if result.building_name %}{{ result.building_name }}{% else %}Ada {{ result.parcel.ada }} / Parsel {{ result.parcel.parsel }}{% endif %}{% else %}Parsel işleniyor{% endif %}
+          {% if job.status == 'failed' %}İş tamamlanamadı{% elif result %}{% if result.building_name %}{{ result.building_name }}{% else %}Ada {{ display.ada or '—' }} / Parsel {{ display.parsel or '—' }}{% endif %}{% else %}Parsel işleniyor{% endif %}
         </h1>
         <p id="job-subtitle">
-          {% if result %}{% if result.building_name %}Ada {{ result.parcel.ada }} / Parsel {{ result.parcel.parsel }} · {% endif %}{{ result.parcel.il }} / {{ result.parcel.ilce }} / {{ result.parcel.mahalle }}{% else %}TKGM ve görsel kaynaklar hazırlanıyor…{% endif %}
+          {% if result %}{% if result.building_name %}Ada {{ display.ada or '—' }} / Parsel {{ display.parsel or '—' }} · {% endif %}{{ display.il or '—' }} / {{ display.ilce or '—' }} / {{ display.mahalle or '—' }}{% elif job.status == 'failed' %}{{ display.il or '—' }} / {{ display.ilce or '—' }} / {{ display.mahalle or '—' }} · Ada {{ display.ada or '—' }} / Parsel {{ display.parsel or '—' }}{% else %}TKGM ve görsel kaynaklar hazırlanıyor…{% endif %}
         </p>
       </div>
       {% if result %}
@@ -43,12 +42,19 @@
       <div>
         <h2 id="progress-step">{{ job.step }}</h2>
         <p>Bu işlem genellikle 30–90 saniye sürer. Sayfa açık kalabilir.</p>
+        <p id="slow-warning" class="slow-warning hidden">Beklenenden uzun sürdü. İşlem devam ediyor; sayfayı kapatmadan bekleyebilirsiniz.</p>
       </div>
     </section>
 
     <section id="error-panel" class="panel error-panel {% if job.status != 'failed' %}hidden{% endif %}">
       <h2>İş tamamlanamadı</h2>
-      <p id="error-text">{{ job.error or 'Bilinmeyen hata.' }}</p>
+      <p id="error-text">{{ user_error }}</p>
+      <form method="post" action="/jobs/{{ job.id }}/retry" class="error-actions">
+        <button class="primary" type="submit">Aynı bilgilerle tekrar dene <span>→</span></button>
+      </form>
+      {% if current_user.role == 'admin' and raw_error %}
+      <details class="technical-details"><summary>Teknik detay</summary><pre>{{ raw_error }}</pre></details>
+      {% endif %}
     </section>
 
     {% if result %}
@@ -61,6 +67,7 @@
     </section>
 
     {% set zoning = result.get('zoning') or result.get('keos') or {} %}
+    {% if area_diff %}<div class="notice warning">TKGM alanı {{ "{:,.0f}".format(result.geometry.area_m2).replace(",", ".") }} m² ile imar kaydı alanı {{ "{:,.0f}".format(zoning.parcel.alan_m2).replace(",", ".") }} m² arasında {{ "{:,.0f}".format(area_diff.difference).replace(",", ".") }} m² ({{ "%.1f"|format(area_diff.percent) }}%) fark var.</div>{% endif %}
     {% if zoning %}
     <section class="panel imar-panel">
       <div class="panel-head compact">
@@ -74,14 +81,14 @@
         <div><span>İmar kaydı alanı</span><strong>{% if zoning.parcel.alan_m2 %}{{ "{:,.0f}".format(zoning.parcel.alan_m2).replace(",", ".") }} m²{% else %}—{% endif %}</strong></div>
         {% set taks = zoning.get('taks') %}
         {% set kaks = zoning.get('kaks') %}
-        <div><span>TAKS / KAKS</span><strong>{% if taks is none and kaks is none %}İmar kaydında yok{% else %}{% if taks is not none %}TAKS {{ "{:g}".format(taks).replace(".", ",") }}{% endif %}{% if taks is not none and kaks is not none %} · {% endif %}{% if kaks is not none %}KAKS {{ "{:g}".format(kaks).replace(".", ",") }}{% endif %}{% endif %}</strong></div>
+        <div><span>TAKS / KAKS</span><strong>{% if taks is none and kaks is none %}Kayıtta yok{% else %}{% if taks is not none %}TAKS {{ "{:g}".format(taks).replace(".", ",") }}{% endif %}{% if taks is not none and kaks is not none %} · {% endif %}{% if kaks is not none %}KAKS {{ "{:g}".format(kaks).replace(".", ",") }}{% endif %}{% endif %}</strong></div>
       </div>
       {% if zoning.plan %}
       <div class="mini-list">
         {% for plan in zoning.plan %}
         <div>
-          <span>{{ plan.label or 'Plan fonksiyonu' }}</span>
-          <strong>{% if plan.code %}{{ plan.code }}{% if plan.max_floors or plan.area_m2 %} · {% endif %}{% endif %}{% if plan.max_floors %}maks. {{ plan.max_floors|int }} kat{% if plan.area_m2 %} · {% endif %}{% endif %}{% if plan.area_m2 %}{{ "{:,.0f}".format(plan.area_m2).replace(",", ".") }} m²{% endif %}{% if not plan.code and not plan.max_floors and not plan.area_m2 %}—{% endif %}</strong>
+          <span>Plan fonksiyonu</span>
+          <strong>{{ plan.label or 'Belirtilmemiş' }}{% if plan.area_m2 %} ({{ "{:,.0f}".format(plan.area_m2).replace(",", ".") }} m²){% endif %}</strong>
         </div>
         {% if plan.construction_order %}<div><span>İnşaat nizamı</span><strong>{{ plan.construction_order }}</strong></div>{% endif %}
         {% if plan.plan_name %}<div><span>Plan</span><strong>{{ plan.plan_name }}</strong></div>{% endif %}
@@ -107,7 +114,7 @@
     {% set variants = video_variants or {} %}
     <section class="panel video-panel" id="video-actions">
       <div class="panel-head">
-        <div><h2>Video üretimi</h2><p>MoneyPrinterTurbo ile sesli, altyazılı tanıtım videosu. Ses profili: <a href="/profile">{{ current_user.voice_profile_name or 'Varsayılan (Emel)' }}</a></p></div>
+        <div><h2>Video üretimi</h2><p>MoneyPrinterTurbo ile sesli, altyazılı tanıtım videosu. Ses profili: <a href="/profile">{{ job_voice_name or 'Varsayılan (Emel)' }}</a></p></div>
         <span class="pill">16:9 / 9:16</span>
       </div>
       <div class="video-actions">
@@ -147,7 +154,7 @@
     {% if v.status == 'done' and v.file %}
     <section class="panel video-panel">
       <div class="panel-head">
-        <div><h2>{{ '16:9 Tanıtım videosu' if aspect == '16:9' else '9:16 Shorts / Reels' }}</h2><p>{{ v.provider or 'MoneyPrinterTurbo' }} · {{ aspect }} · {{ (v.duration or 0)|round(1) }} sn{% if v.voice_profile_name %} · Ses: {{ v.voice_profile_name }}{% endif %}</p></div>
+        <div><h2>{{ '16:9 Tanıtım videosu' if aspect == '16:9' else '9:16 Shorts / Reels' }}</h2><p>{{ v.provider or 'MoneyPrinterTurbo' }} · {{ aspect }} · {{ (v.duration or 0)|round(1) }} sn{% if v.voice_profile_name or job_voice_name %} · Ses: {{ v.voice_profile_name or job_voice_name }}{% endif %}</p></div>
         <a class="quiet-link" href="/jobs/{{ job.id }}/download/{{ v.file }}" download>MP4 indir ↓</a>
       </div>
       <video src="/jobs/{{ job.id }}/files/{{ v.file }}" controls playsinline preload="metadata"></video>
@@ -180,8 +187,8 @@
         <p class="agent-summary">{{ result.agent.summary }}</p>
         <div class="mini-list">
           <div><span>Rakım</span><strong>{{ result.location.elevation or '—' }} m</strong></div>
-          <div><span>Yakın yer</span><strong>{% if result.nearby_places %}{{ result.nearby_places|length }}{% else %}—{% endif %}</strong></div>
-          <div><span>Görsel</span><strong>{{ result.assets|length }}</strong></div>
+          {% if result.nearby_places %}<div><span>Yakın yer</span><strong>{{ result.nearby_places|length }}</strong></div>{% endif %}
+          <div><span>Görsel</span><strong>{{ asset_count }}</strong></div>
         </div>
       </aside>
     </section>
@@ -197,7 +204,7 @@
           {% if asset.name.endswith('.mp4') %}
           <video src="{{ asset.url }}" controls muted loop preload="metadata"></video>
           {% elif asset.name.endswith('.png') %}
-          <img src="{{ asset.url }}" alt="{{ asset.label }}" loading="lazy">
+          <img src="{{ asset.thumb_url or asset.url }}" alt="{{ asset.label }}" loading="lazy">
           {% else %}
           <div class="file-tile">SVG</div>
           {% endif %}
@@ -222,7 +229,7 @@
       <div class="panel source-panel">
         <div class="panel-head compact"><h2>Kaynaklar</h2><span class="pill">doğrula</span></div>
         <ul class="source-list">
-          {% for source in result.sources %}
+          {% for source in sources %}
           <li><a href="{{ source.url }}" target="_blank" rel="noopener">{{ source.name }} <span>↗</span></a></li>
           {% endfor %}
         </ul>

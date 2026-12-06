@@ -41,7 +41,7 @@ Not: URL'ler resmî belediye alan adlarından doğrulanmıştır. Üçüncü tar
 | Sarıyer | GiSoft CBS E-İmar | Entegre |
 | Sultanbeyli | GiSoft CBS E-İmar | Entegre |
 
-Toplam: **32 ilçe**. Tamamı ortak `netcad.py` adapterini kullanıyor; İstanbul sayfalarındaki `Fonksiyon`, `Hesap Alanı`, `T.A.K.S`, `K.A.K.S (Emsal)` alanları da destekleniyor.
+Toplam: **32 ilçe**. 26 Netcad listesine Ümraniye dahildir; 32 = 26 Netcad + 5 GiSoft + 1 Esenyurt; kalan 7 ile 39 tamamlanır. Tamamı ortak `netcad.py` adapterini kullanıyor; İstanbul sayfalarındaki `Fonksiyon`, `Hesap Alanı`, `T.A.K.S`, `K.A.K.S (Emsal)` alanları da destekleniyor.
 
 ## Kalan 7 ilçe
 
@@ -58,7 +58,7 @@ Toplam: **32 ilçe**. Tamamı ortak `netcad.py` adapterini kullanıyor; İstanbu
 ## Ortak adapter adayları
 
 ### Netcad E-İmar (entegre)
-- 26 ilçe: Ümraniye, Avcılar, Bahçelievler, Bakırköy, Bayrampaşa, Beşiktaş, Beyoğlu, Büyükçekmece, Çatalca, Çekmeköy, Eyüpsultan, Güngören, Kadıköy, Küçükçekmece, Maltepe, Pendik, Sultangazi, Şile, Şişli, Ataşehir, Bağcılar, Gaziosmanpaşa, Sancaktepe, Zeytinburnu, Başakşehir, Kartal.
+- 26 ilçe: Ümraniye (ayrı adapter), Avcılar, Bahçelievler, Bakırköy, Bayrampaşa, Beşiktaş, Beyoğlu, Büyükçekmece, Çatalca, Çekmeköy, Eyüpsultan, Güngören, Kadıköy, Küçükçekmece, Maltepe, Pendik, Sultangazi, Şile, Şişli, Ataşehir, Bağcılar, Gaziosmanpaşa, Sancaktepe, Zeytinburnu, Başakşehir, Kartal.
 - `service/imarsvc.aspx` + `imar.aspx` hattı; `svc_nonce` cookie'si ve farklı portlar (Çatalca `10443`, Güngören `3443`) destekleniyor.
 
 ### Kent rehberi / NetGIS

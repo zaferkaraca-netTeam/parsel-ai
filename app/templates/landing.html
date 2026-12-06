@@ -5,13 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Parsel AI · Gayrimenkul istihbarat platformu</title>
   <meta name="description" content="TKGM, belediye imar servisleri, Google uydu görüntüleri ve yapay zekâ destekli video üretimi tek platformda.">
+  <meta property="og:title" content="Parsel AI · Gayrimenkul istihbarat platformu">
+  <meta property="og:description" content="TKGM, belediye imar kayıtları, uydu görüntüleri ve sesli video üretimi tek çalışma alanında.">
+  <meta property="og:image" content="https://parsel.zk.net.tr/static/og-cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://parsel.zk.net.tr/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Parsel AI · Gayrimenkul istihbarat platformu">
+  <meta name="twitter:description" content="TKGM, belediye imar kayıtları, uydu görüntüleri ve sesli video üretimi tek çalışma alanında.">
+  <meta name="twitter:image" content="https://parsel.zk.net.tr/static/og-cover.png">
   <link rel="stylesheet" href="/static/style.css?v=20261206l">
 </head>
 <body>
   <div class="grain"></div>
   <header class="topbar landing-topbar">
     <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
-    <nav class="landing-nav">
+    <button class="menu-toggle" type="button" aria-controls="landing-nav" aria-expanded="false" aria-label="Menüyü aç">☰</button>
+    <nav class="landing-nav" id="landing-nav">
       <a href="#ozellikler">Özellikler</a>
       <a href="#entegrasyonlar">Entegrasyonlar</a>
       <a href="#kalanlar">Kalanlar</a>
@@ -43,12 +55,12 @@
           <a class="ghost-link" href="#entegrasyonlar">Entegrasyonları gör <span>↓</span></a>
         </div>
         <div class="hero-proof">
-          <span><i class="proof-dot"></i> TKGM + 3 belediye imar kaynağı</span>
+          <span><i class="proof-dot"></i> TKGM + {{ imar_count }} imar entegrasyonu</span>
           <span><i class="proof-dot"></i> 16:9 ve 9:16 video</span>
           <span><i class="proof-dot"></i> rol bazlı ekip erişimi</span>
         </div>
       </div>
-      <div class="landing-orbit" aria-hidden="true">
+      <div class="landing-orbit-wrap" aria-hidden="true"><div class="landing-orbit">
         <div class="orbit-main">
           <span class="orbit-kicker">PARSEL AI</span>
           <strong>ADA / PARSEL</strong>
@@ -59,7 +71,7 @@
         <div class="orbit-chip chip-imar">İMAR</div>
         <div class="orbit-chip chip-video">VIDEO</div>
         <div class="orbit-chip chip-voice">SES</div>
-      </div>
+      </div></div>
     </section>
 
     <section class="landing-stats">
@@ -76,7 +88,7 @@
       </div>
       <div class="feature-grid">
         <article class="feature-card featured"><span>01</span><h3>Parsel zekâsı</h3><p>TKGM geometrisi, alan, çevre, pafta ve idari bilgiler tek kayıtta.</p></article>
-        <article class="feature-card"><span>02</span><h3>Belediye imar kaydı</h3><p>Etimesgut, Ümraniye ve Çankaya servislerinden plan fonksiyonu, TAKS/KAKS ve kısıtlar.</p></article>
+        <article class="feature-card"><span>02</span><h3>Belediye imar kaydı</h3><p>Ankara ve İstanbul'da {{ coverage_count }} ilçe kapsamında plan fonksiyonu, TAKS/KAKS ve kısıtlar.</p></article>
         <article class="feature-card"><span>03</span><h3>Görsel paket</h3><p>Uydu, sokak görünümü, kadastral çizim ve imar özet kartı otomatik hazırlanır.</p></article>
         <article class="feature-card"><span>04</span><h3>Video ve ses</h3><p>MoneyPrinterTurbo ile 16:9 / 9:16 video; XTTS profiliyle kişisel seslendirme.</p></article>
         <article class="feature-card"><span>05</span><h3>Ekip ve roller</h3><p>Admin tüm sorguları görür; kullanıcılar yalnızca kendi çalışmalarına erişir.</p></article>
@@ -132,5 +144,20 @@
     <span>Parsel AI</span>
     <span>Bilgi amaçlıdır; resmî tapu/imar belgesi değildir. Kaynak servislerin kullanım koşulları geçerlidir.</span>
   </footer>
+  <script>
+    (function () {
+      const button = document.querySelector(".menu-toggle");
+      const nav = document.getElementById("landing-nav");
+      if (!button || !nav) return;
+      button.addEventListener("click", () => {
+        const open = nav.classList.toggle("open");
+        button.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+      nav.querySelectorAll("a").forEach((link) => link.addEventListener("click", () => {
+        nav.classList.remove("open");
+        button.setAttribute("aria-expanded", "false");
+      }));
+    })();
+  </script>
 </body>
 </html>

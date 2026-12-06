@@ -22,7 +22,7 @@
       <div><div class="eyebrow">SES PROFİLİ</div><h1>Profilim</h1><p>Seslendirme için kullanılacak ses profilini seç veya yeni bir referans ses oluştur.</p></div>
       <a class="primary" href="/app">Yeni sorgu <span>→</span></a>
     </section>
-    {% if saved %}<div class="notice success">Ses profili güncellendi.</div>{% endif %}
+    {% if saved %}<div class="notice success">Profil güncellendi.</div>{% endif %}
     {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
     <section class="content-grid profile-grid">
       <div class="panel">
@@ -40,7 +40,7 @@
             <select name="profile_id">
               <option value="">— Profil seçilmedi —</option>
               {% for profile in profiles %}
-              <option value="{{ profile.id }}" {% if profile.id == current_user.voice_profile %}selected{% endif %}>{{ profile.name }} · {{ profile.id[:8] }}</option>
+              <option value="{{ profile.id }}" {% if profile.id == current_user.voice_profile %}selected{% endif %}>{{ profile.name }}{% if profile.created_label %} · {{ profile.created_label }}{% endif %}</option>
               {% endfor %}
             </select>
           </label>
@@ -51,12 +51,36 @@
         <div class="panel-head compact"><h2>Yeni ses profili oluştur</h2><span class="pill">XTTS</span></div>
         <p class="fineprint">10–60 saniyelik temiz bir ses kaydı yükle. Kayıt sessiz bir odada, doğal konuşma tonunda olmalı.</p>
         <form method="post" action="/profile/create" enctype="multipart/form-data" class="profile-form">
-          <label>Profil adı<input name="name" value="{{ current_user.display_name or current_user.username }}" maxlength="120"></label>
+          <label>Profil adı<input name="name" value="" maxlength="120" placeholder="örn. Kendi sesim"></label>
           <label>Referans ses<input name="file" type="file" accept="audio/*" required></label>
           <button class="primary" type="submit">Profili oluştur <span>→</span></button>
         </form>
-        {% if not profiles %}<p class="fineprint">Ses servisi şu anda profil listesini döndürmedi. Profil oluşturmayı yine deneyebilirsin.</p>{% endif %}
       </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head compact"><h2>Tüm profiller</h2><span class="pill">{{ profiles|length }} profil</span></div>
+      {% if profiles %}
+      {% for profile in profiles %}
+      <div class="profile-card-row">
+        <div class="profile-card-head">
+          <strong>{{ profile.name }}{% if profile.created_label %} · {{ profile.created_label }}{% endif %}</strong>
+          <small>{{ profile.id }}{% if profile.id in assigned_profile_ids %} · atanmış{% endif %}</small>
+        </div>
+        <div class="profile-card-actions">
+          <audio controls preload="none" src="/profile/{{ profile.id }}/preview" aria-label="{{ profile.name }} önizleme"></audio>
+          <form method="post" action="/profile/{{ profile.id }}/rename" class="inline-form">
+            <input name="name" value="{{ profile.name }}" maxlength="120" aria-label="Profil adı">
+            <button class="secondary" type="submit">Yeniden adlandır</button>
+          </form>
+          <form method="post" action="/profile/{{ profile.id }}/delete" class="inline-form" onsubmit="return confirm('Bu ses profilini silmek istediğinize emin misiniz?');">
+            <button class="quiet-link" type="submit" {% if profile.id in assigned_profile_ids %}disabled title="Profil bir kullanıcıya atanmış"{% endif %}>Sil</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+      {% else %}
+      <p class="fineprint">Ses servisi şu anda profil listesini döndürmedi.</p>
+      {% endif %}
     </section>
   </main>
   <footer class="footer"><span>Parsel AI</span><span>Ses profili yalnızca yetkili proje kullanımı içindir.</span></footer>

@@ -30,25 +30,61 @@
 
     <section class="panel">
       <div class="panel-head">
-        <div><h2>{{ jobs|length }} kayıt</h2><p>En yeni sorgular önce gösterilir.</p></div>
-        <span class="pill">admin + user</span>
+        <div><h2>{{ total }} kayıt</h2><p>En yeni sorgular önce gösterilir.</p></div>
+        <span class="pill">25 / sayfa</span>
       </div>
+      <form method="get" action="/queries" class="query-filters">
+        <label>Ara<input name="q" value="{{ filters.q }}" placeholder="Ada, parsel, mahalle, kullanıcı…"></label>
+        <label>Durum
+          <select name="status">
+            <option value="">Tümü</option>
+            {% for key, label in status_labels.items() %}<option value="{{ key }}" {% if filters.status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        {% if current_user.role == 'admin' %}
+        <label>Kullanıcı
+          <select name="owner">
+            <option value="">Tümü</option>
+            {% for user in users %}<option value="{{ user.username }}" {% if filters.owner == user.username %}selected{% endif %}>{{ user.display_name or user.username }}</option>{% endfor %}
+          </select>
+        </label>
+        {% endif %}
+        <button class="primary" type="submit">Filtrele</button>
+        {% if filters.q or filters.status or filters.owner %}<a class="quiet-link" href="/queries">Temizle</a>{% endif %}
+      </form>
       {% if jobs %}
       <div class="query-list">
         {% for item in jobs %}
-        <a class="query-row" href="/jobs/{{ item.id }}">
-          <div class="query-main">
+        <div class="query-row">
+          <a class="query-main" href="/jobs/{{ item.id }}">
+            {% if item.parcel.lat is not none and not item.parcel.ada %}
+            <strong>📍 {{ "%.4f"|format(item.parcel.lat) }}, {{ "%.4f"|format(item.parcel.lon) }}</strong>
+            <span>Koordinat sorgusu</span>
+            {% else %}
             <strong>Ada {{ item.parcel.ada or '—' }} / Parsel {{ item.parcel.parsel or '—' }}</strong>
             <span>{{ item.parcel.il or '—' }} / {{ item.parcel.ilce or '—' }} / {{ item.parcel.mahalle or '—' }}</span>
-          </div>
-          <div class="query-meta"><span class="status-dot {{ item.status }}"></span>{{ item.status }}</div>
+            {% endif %}
+          </a>
+          <div class="query-meta"><span class="status-dot {{ item.status }}"></span><span class="status-badge {{ item.status }}">{{ status_labels.get(item.status, item.status) }}</span></div>
           <div class="query-owner">{{ item.owner or '—' }}</div>
           <div class="query-date">{{ item.created_at[:16].replace('T', ' ') }}</div>
-        </a>
+          {% if current_user.role == 'admin' %}
+          <form method="post" action="/jobs/{{ item.id }}/delete" class="query-delete" onsubmit="return confirm('Bu sorguyu silmek istediğinize emin misiniz?');">
+            <button class="quiet-link" type="submit" title="Sorguyu sil">Sil</button>
+          </form>
+          {% endif %}
+        </div>
         {% endfor %}
       </div>
       {% else %}
-      <p class="fineprint">Henüz sorgu yok. Ana sayfadan yeni bir parsel sorgula.</p>
+      <p class="fineprint">Bu filtrelerle sorgu bulunamadı.</p>
+      {% endif %}
+      {% if pages > 1 %}
+      <nav class="pagination" aria-label="Sayfalama">
+        {% if page > 1 %}<a class="quiet-link" href="/queries?{% if filters.q %}q={{ filters.q|urlencode }}&{% endif %}{% if filters.status %}status={{ filters.status }}&{% endif %}{% if filters.owner %}owner={{ filters.owner|urlencode }}&{% endif %}page={{ page - 1 }}">‹ Önceki</a>{% endif %}
+        {% for link in page_links %}<a class="page-link {% if link.number == page %}active{% endif %}" href="{{ link.url }}">{{ link.number }}</a>{% endfor %}
+        {% if page < pages %}<a class="quiet-link" href="/queries?{% if filters.q %}q={{ filters.q|urlencode }}&{% endif %}{% if filters.status %}status={{ filters.status }}&{% endif %}{% if filters.owner %}owner={{ filters.owner|urlencode }}&{% endif %}page={{ page + 1 }}">Sonraki ›</a>{% endif %}
+      </nav>
       {% endif %}
     </section>
   </main>

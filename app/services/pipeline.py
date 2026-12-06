@@ -117,6 +117,15 @@ def run(job_id: str, payload: dict[str, Any], data_dir: Path, step: Callable[[st
                 "url": zoning_data.get("url"),
             }
         )
+    seen_sources = set()
+    unique_sources = []
+    for source in sources:
+        key = (source.get("name"), source.get("url"))
+        if key in seen_sources:
+            continue
+        seen_sources.add(key)
+        unique_sources.append(source)
+    sources = unique_sources
 
     data: dict[str, Any] = {
         "job_id": job_id,

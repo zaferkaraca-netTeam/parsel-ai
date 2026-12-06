@@ -4,7 +4,9 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import sqlite3
+import subprocess
 import threading
 import traceback
 import uuid
@@ -12,17 +14,19 @@ import zipfile
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import markdown
+from PIL import Image
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from .services import mpt_video, pipeline, tkgm, voice_profiles
+from .services import mpt_video, pipeline, render, tkgm, voice_profiles
+from .tr_text import tr_title
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("PARSEL_DATA_DIR", "/var/lib/parsel-ai"))
@@ -194,9 +198,19 @@ logger = logging.getLogger("parsel-ai")
 app = FastAPI(title="Parsel AI", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+templates.env.filters["tr_title"] = tr_title
+templates.env.globals["status_label"] = lambda value: STATUS_LABELS.get(str(value), str(value or "—"))
+templates.env.filters["urlencode"] = quote
 security = HTTPBasic(auto_error=False)
 SESSION_COOKIE = "parsel_session"
 SESSION_DAYS = 7
+STATUS_LABELS = {
+    "queued": "Sırada",
+    "running": "İşleniyor",
+    "done": "Tamamlandı",
+    "failed": "Hata",
+}
+JOB_TIMEOUT = timedelta(minutes=10)
 
 
 class VideoRequest(BaseModel):
@@ -207,6 +221,9 @@ class JobInput(BaseModel):
     il_id: str | None = None
     ilce_id: str | None = None
     mahalle_id: str | None = None
+    il: str | None = None
+    ilce: str | None = None
+    mahalle: str | None = None
     ada: str | None = None
     parsel: str | None = None
     building_name: str | None = None
@@ -305,6 +322,12 @@ def init_db() -> None:
         for column in ("voice_profile", "voice_profile_name"):
             if column not in user_columns:
                 database.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+        if "active" not in user_columns:
+            database.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+        database.execute(
+            "CREATE TABLE IF NOT EXISTS profile_aliases ("
+            "profile_id TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
         columns = {row["name"] for row in database.execute("PRAGMA table_info(jobs)")}
         if "owner" not in columns:
             database.execute("ALTER TABLE jobs ADD COLUMN owner TEXT")
@@ -324,7 +347,7 @@ def _basic_user(credentials: Optional[HTTPBasicCredentials]) -> Optional[dict[st
         return None
     with conn() as database:
         row = database.execute(
-            "SELECT username, password_hash, role, display_name, voice_profile, voice_profile_name FROM users WHERE username = ?",
+            "SELECT username, password_hash, role, display_name, voice_profile, voice_profile_name FROM users WHERE username = ? AND active = 1",
             (credentials.username.strip(),),
         ).fetchone()
     if not row or not _verify_password(credentials.password, row["password_hash"]):
@@ -340,7 +363,7 @@ def _session_user(request: Request) -> Optional[dict[str, Any]]:
         row = database.execute(
             "SELECT u.username, u.role, u.display_name, u.voice_profile, u.voice_profile_name "
             "FROM sessions s JOIN users u ON u.username = s.username "
-            "WHERE s.token = ? AND s.expires_at > ?",
+            "WHERE s.token = ? AND s.expires_at > ? AND u.active = 1",
             (token, now()),
         ).fetchone()
     return dict(row) if row else None
@@ -377,7 +400,7 @@ def require_admin(user: dict[str, Any] = Depends(require_auth)) -> dict[str, Any
 def _authenticate(username: str, password: str) -> Optional[dict[str, Any]]:
     with conn() as database:
         row = database.execute(
-            "SELECT username, password_hash, role, display_name, voice_profile, voice_profile_name FROM users WHERE username = ?",
+            "SELECT username, password_hash, role, display_name, voice_profile, voice_profile_name FROM users WHERE username = ? AND active = 1",
             (username.strip(),),
         ).fetchone()
     if not row or not _verify_password(password, row["password_hash"]):
@@ -415,10 +438,45 @@ def _set_session_cookie(response, token: str) -> None:
     )
 
 
+def get_profile_aliases() -> dict[str, str]:
+    with conn() as database:
+        rows = database.execute("SELECT profile_id, name FROM profile_aliases").fetchall()
+    return {str(row["profile_id"]): str(row["name"]) for row in rows}
+
+
+def rename_profile_alias(profile_id: str, name: str) -> None:
+    with conn() as database:
+        database.execute(
+            "INSERT INTO profile_aliases (profile_id, name, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(profile_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
+            (profile_id, name, now()),
+        )
+
+
+def delete_profile_alias(profile_id: str) -> None:
+    with conn() as database:
+        database.execute("DELETE FROM profile_aliases WHERE profile_id = ?", (profile_id,))
+
+
+def voice_profile_list() -> list[dict[str, Any]]:
+    aliases = get_profile_aliases()
+    result = []
+    for item in voice_profiles.list_profiles():
+        profile = dict(item)
+        profile["name"] = aliases.get(profile["id"], profile.get("name") or "Ses profili")
+        created = profile.get("created_at")
+        if isinstance(created, (int, float)) and created > 0:
+            profile["created_label"] = datetime.fromtimestamp(created).strftime("%d.%m")
+        else:
+            profile["created_label"] = ""
+        result.append(profile)
+    return result
+
+
 def list_users() -> list[dict[str, Any]]:
     with conn() as database:
         rows = database.execute(
-            "SELECT username, role, display_name, voice_profile, voice_profile_name, created_at FROM users ORDER BY username"
+            "SELECT username, role, display_name, voice_profile, voice_profile_name, created_at, active FROM users ORDER BY username"
         ).fetchall()
     return [dict(row) for row in rows]
 
@@ -439,6 +497,11 @@ def get_job(job_id: str) -> dict[str, Any] | None:
     item = dict(row)
     item["input"] = json.loads(item["input_json"])
     item["result"] = json.loads(item["result_json"]) if item["result_json"] else None
+    if item["result"]:
+        parcel = item["result"].get("parcel") or {}
+        for key in ("il", "ilce", "mahalle", "idari_mahalle", "tapu_mahalle"):
+            if parcel.get(key):
+                parcel[key] = tr_title(parcel[key])
     return item
 
 
@@ -461,9 +524,120 @@ def list_jobs_for(user: dict[str, Any], limit: int = 200) -> list[dict[str, Any]
     for row in rows:
         item = dict(row)
         item["result"] = json.loads(item["result_json"]) if item["result_json"] else None
-        item["parcel"] = (item["result"] or {}).get("parcel") or {}
+        try:
+            item["input"] = json.loads(item["input_json"])
+        except Exception:
+            item["input"] = {}
+        parcel = dict((item["result"] or {}).get("parcel") or {})
+        source = item["input"] or {}
+        for key in ("il", "ilce", "mahalle", "ada", "parsel"):
+            if not parcel.get(key) and source.get(key):
+                parcel[key] = source.get(key)
+        if not parcel.get("ada") and not parcel.get("lat") and source.get("lat") is not None:
+            parcel["lat"] = source.get("lat")
+            parcel["lon"] = source.get("lon")
+        for key in ("il", "ilce", "mahalle", "idari_mahalle", "tapu_mahalle"):
+            if parcel.get(key):
+                parcel[key] = tr_title(parcel[key])
+        item["parcel"] = parcel
         jobs.append(item)
     return jobs
+
+
+def error_user_message(raw: str | None) -> str:
+    text = str(raw or "")
+    lowered = text.casefold()
+    if ("tkgm" in lowered or "parsel" in lowered) and ("404" in lowered or "bulunamad" in lowered):
+        return "Bu ada/parsel TKGM'de bulunamadı. Ada, parsel ve mahalleyi kontrol edin."
+    return "İşlem tamamlanamadı. Bilgileri kontrol edip tekrar deneyin. Sorun devam ederse yöneticinize başvurun."
+
+
+def expire_stale_jobs() -> int:
+    cutoff = (datetime.now(timezone.utc) - JOB_TIMEOUT).isoformat()
+    with conn() as database:
+        cursor = database.execute(
+            "UPDATE jobs SET status = 'failed', step = 'Zaman aşımı', error = ?, updated_at = ? "
+            "WHERE status = 'running' AND updated_at < ?",
+            ("Zaman aşımı: iş 10 dakikadan uzun süre tamamlanmadı.", now(), cutoff),
+        )
+        count = cursor.rowcount or 0
+    if count:
+        logger.warning("timed out %s stale jobs", count)
+    return count
+
+
+def _timeout_loop() -> None:
+    while True:
+        try:
+            expire_stale_jobs()
+        except Exception:
+            logger.exception("stale job timeout worker failed")
+        threading.Event().wait(60)
+
+
+_timeout_thread_started = False
+
+
+def start_timeout_worker() -> None:
+    global _timeout_thread_started
+    if _timeout_thread_started:
+        return
+    _timeout_thread_started = True
+    threading.Thread(target=_timeout_loop, name="job-timeout", daemon=True).start()
+
+
+def query_jobs(
+    user: dict[str, Any],
+    q: str = "",
+    status: str = "",
+    owner: str = "",
+    page: int = 1,
+    page_size: int = 25,
+) -> tuple[list[dict[str, Any]], int]:
+    clauses = []
+    values: list[Any] = []
+    if user.get("role") != "admin":
+        clauses.append("owner = ?")
+        values.append(user.get("username"))
+    elif owner:
+        clauses.append("owner = ?")
+        values.append(owner)
+    if status in STATUS_LABELS:
+        clauses.append("status = ?")
+        values.append(status)
+    if q.strip():
+        needle = f"%{q.strip()}%"
+        clauses.append("(input_json LIKE ? OR result_json LIKE ? OR id LIKE ?)")
+        values.extend([needle, needle, needle])
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with conn() as database:
+        total = database.execute(f"SELECT COUNT(*) FROM jobs{where}", values).fetchone()[0]
+        rows = database.execute(
+            f"SELECT * FROM jobs{where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            [*values, page_size, max(0, (page - 1) * page_size)],
+        ).fetchall()
+    jobs = []
+    for row in rows:
+        item = dict(row)
+        item["result"] = json.loads(item["result_json"]) if item["result_json"] else None
+        try:
+            item["input"] = json.loads(item["input_json"])
+        except Exception:
+            item["input"] = {}
+        parcel = dict((item["result"] or {}).get("parcel") or {})
+        source = item["input"] or {}
+        for key in ("il", "ilce", "mahalle", "ada", "parsel"):
+            if not parcel.get(key) and source.get(key):
+                parcel[key] = source.get(key)
+        if not parcel.get("ada") and not parcel.get("lat") and source.get("lat") is not None:
+            parcel["lat"] = source.get("lat")
+            parcel["lon"] = source.get("lon")
+        for key in ("il", "ilce", "mahalle", "idari_mahalle", "tapu_mahalle"):
+            if parcel.get(key):
+                parcel[key] = tr_title(parcel[key])
+        item["parcel"] = parcel
+        jobs.append(item)
+    return jobs, total
 
 
 def set_job(job_id: str, status: str | None = None, step: str | None = None, result: Any = None, error: str | None = None) -> None:
@@ -497,6 +671,10 @@ def run_job(job_id: str, payload: dict[str, Any]) -> None:
 
 
 def create_job(payload: dict[str, Any], owner: str) -> str:
+    payload = dict(payload)
+    for key in ("il", "ilce", "mahalle"):
+        if payload.get(key):
+            payload[key] = tr_title(payload[key])
     job_id = uuid.uuid4().hex
     stamp = now()
     with conn() as database:
@@ -508,14 +686,77 @@ def create_job(payload: dict[str, Any], owner: str) -> str:
     return job_id
 
 
+def _thumbnail(job_id: str, filename: str) -> str | None:
+    if not filename.lower().endswith(".png"):
+        return None
+    source = DATA_DIR / "jobs" / job_id / "assets" / filename
+    if not source.is_file():
+        return None
+    target_dir = DATA_DIR / "jobs" / job_id / "thumbs"
+    target_dir.mkdir(exist_ok=True)
+    target = target_dir / f"{Path(filename).stem}.webp"
+    if not target.is_file() or target.stat().st_mtime < source.stat().st_mtime:
+        try:
+            with Image.open(source) as image:
+                image = image.convert("RGB")
+                image.thumbnail((480, 480), Image.Resampling.LANCZOS)
+                image.save(target, "WEBP", quality=82, method=4)
+        except Exception:
+            return None
+    return f"/jobs/{job_id}/thumbs/{quote(target.name)}"
+
+
 def asset_urls(job_id: str, result: dict[str, Any] | None) -> list[dict[str, str]]:
     if not result:
         return []
     labels = result.get("assets") or {}
-    return [
-        {"name": name, "label": label, "url": f"/jobs/{job_id}/files/{quote(name)}"}
-        for name, label in labels.items()
-    ]
+    assets = []
+    for name, label in labels.items():
+        thumb = _thumbnail(job_id, name)
+        item = {"name": name, "label": label, "url": f"/jobs/{job_id}/files/{quote(name)}"}
+        if thumb:
+            item["thumb_url"] = thumb
+        assets.append(item)
+    return assets
+
+
+def asset_file_count(job_id: str) -> int:
+    assets_dir = DATA_DIR / "jobs" / job_id / "assets"
+    if not assets_dir.is_dir():
+        return 0
+    return len([
+        path for path in assets_dir.iterdir()
+        if path.is_file() and not path.name.startswith(".") and path.suffix.lower() != ".mp4"
+    ])
+
+
+def unique_sources(result: dict[str, Any] | None) -> list[dict[str, Any]]:
+    seen = set()
+    items = []
+    for source in (result or {}).get("sources") or []:
+        key = (source.get("name"), source.get("url"))
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(source)
+    return items
+
+
+def _probe_seconds(path: Path) -> float | None:
+    if not path.is_file():
+        return None
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=12,
+        )
+        if result.returncode == 0:
+            return float((result.stdout or "0").strip())
+    except Exception:
+        pass
+    return None
 
 
 def _download_name(job: dict[str, Any], filename: str) -> str:
@@ -633,7 +874,9 @@ def reset_interrupted_videos() -> None:
 @app.on_event("startup")
 def startup() -> None:
     init_db()
+    expire_stale_jobs()
     reset_interrupted_videos()
+    start_timeout_worker()
 
 
 @app.exception_handler(AuthRequired)
@@ -670,7 +913,7 @@ def login_submit(
         return templates.TemplateResponse(
             request,
             "login.html",
-            {"next": _safe_next(next), "error": "Kullanıcı adı veya şifre hatalı.", "services": INTEGRATIONS},
+            {"next": _safe_next(next), "error": "Kullanıcı adı veya şifre hatalı.", "services": INTEGRATIONS, "imar_count": len([item for item in INTEGRATIONS if item.get("category") == "İmar"])},
             status_code=401,
         )
     token = _create_session(user["username"])
@@ -697,7 +940,7 @@ def profile_page(
     saved: str | None = None,
     error: str | None = None,
 ):
-    profiles = voice_profiles.list_profiles()
+    profiles = voice_profile_list()
     current = next((item for item in profiles if item["id"] == user.get("voice_profile")), None)
     return templates.TemplateResponse(
         request,
@@ -706,6 +949,7 @@ def profile_page(
             "current_user": user,
             "profiles": profiles,
             "current_profile": current,
+            "assigned_profile_ids": {str(item.get("voice_profile")) for item in list_users() if item.get("voice_profile")},
             "saved": saved,
             "error": error,
         },
@@ -720,12 +964,27 @@ def profile_select(
     if not profile_id:
         set_user_voice_profile(user["username"], "", "")
         return RedirectResponse("/profile?saved=1", status_code=303)
-    profiles = voice_profiles.list_profiles()
+    profiles = voice_profile_list()
     selected = next((item for item in profiles if item["id"] == profile_id), None)
     if not selected:
         return RedirectResponse("/profile?error=Profil%20bulunamad%C4%B1", status_code=303)
     set_user_voice_profile(user["username"], selected["id"], selected["name"])
     return RedirectResponse("/profile?saved=1", status_code=303)
+
+
+def _audio_duration(raw: bytes) -> float | None:
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", "pipe:0"],
+            input=raw,
+            capture_output=True,
+            timeout=15,
+        )
+        if result.returncode == 0:
+            return float((result.stdout or b"0").decode().strip())
+    except Exception:
+        pass
+    return None
 
 
 @app.post("/profile/create")
@@ -737,10 +996,51 @@ async def profile_create(
     raw = await file.read()
     if not raw:
         return RedirectResponse("/profile?error=Bo%C5%9F%20dosya", status_code=303)
-    created = voice_profiles.create_profile(name.strip() or (user.get("display_name") or user["username"]), file.filename or "reference.wav", raw)
+    duration = _audio_duration(raw)
+    if duration is None or duration < 10 or duration > 60:
+        return RedirectResponse("/profile?error=Referans%20ses%2010%E2%80%9360%20saniye%20olmal%C4%B1", status_code=303)
+    created = voice_profiles.create_profile(name.strip() or "Ses profili", file.filename or "reference.wav", raw)
     if not created:
         return RedirectResponse("/profile?error=Ses%20profili%20olu%C5%9Fturulamad%C4%B1", status_code=303)
     set_user_voice_profile(user["username"], created["id"], created["name"])
+    return RedirectResponse("/profile?saved=1", status_code=303)
+
+
+@app.get("/profile/{profile_id}/preview")
+def profile_preview(profile_id: str, _: dict[str, Any] = Depends(require_auth)):
+    selected = next((item for item in voice_profile_list() if item["id"] == profile_id), None)
+    if not selected:
+        raise HTTPException(status_code=404, detail="Profil bulunamadı.")
+    audio = voice_profiles.synthesize("Merhaba, bu ses profili önizlemesidir.", profile_id)
+    if not audio:
+        raise HTTPException(status_code=502, detail="Önizleme oluşturulamadı.")
+    return Response(content=audio, media_type="audio/wav")
+
+
+@app.post("/profile/{profile_id}/rename")
+def profile_rename(
+    profile_id: str,
+    user: dict[str, Any] = Depends(require_auth),
+    name: str = Form(""),
+):
+    selected = next((item for item in voice_profile_list() if item["id"] == profile_id), None)
+    if not selected:
+        return RedirectResponse("/profile?error=Profil%20bulunamad%C4%B1", status_code=303)
+    if not name.strip():
+        return RedirectResponse("/profile?error=Profil%20ad%C4%B1%20bo%C5%9F%20olamaz", status_code=303)
+    rename_profile_alias(profile_id, name.strip()[:120])
+    if user.get("voice_profile") == profile_id:
+        set_user_voice_profile(user["username"], profile_id, name.strip()[:120])
+    return RedirectResponse("/profile?saved=1", status_code=303)
+
+
+@app.post("/profile/{profile_id}/delete")
+def profile_delete(profile_id: str, _: dict[str, Any] = Depends(require_auth)):
+    if any(item.get("voice_profile") == profile_id for item in list_users()):
+        return RedirectResponse("/profile?error=Profil%20bir%20kullan%C4%B1c%C4%B1ya%20atanm%C4%B1%C5%9F", status_code=303)
+    if not voice_profiles.delete_profile(profile_id):
+        return RedirectResponse("/profile?error=Profil%20silinemedi", status_code=303)
+    delete_profile_alias(profile_id)
     return RedirectResponse("/profile?saved=1", status_code=303)
 
 
@@ -748,6 +1048,7 @@ async def profile_create(
 def users_page(
     request: Request,
     user: dict[str, Any] = Depends(require_admin),
+    error: str | None = None,
 ):
     return templates.TemplateResponse(
         request,
@@ -755,9 +1056,68 @@ def users_page(
         {
             "current_user": user,
             "users": list_users(),
-            "profiles": voice_profiles.list_profiles(),
+            "profiles": voice_profile_list(),
+            "error": error,
         },
     )
+
+
+@app.post("/users")
+def user_create(
+    user: dict[str, Any] = Depends(require_admin),
+    display_name: str = Form(""),
+    username: str = Form(...),
+    password: str = Form(...),
+    role: str = Form("user"),
+):
+    username = username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9._-]{3,32}", username):
+        return RedirectResponse("/users?error=Ge%C3%A7ersiz%20kullan%C4%B1c%C4%B1%20ad%C4%B1", status_code=303)
+    if role not in {"admin", "user"}:
+        role = "user"
+    if len(password) < 6:
+        return RedirectResponse("/users?error=%C5%9Eifre%20en%20az%206%20karakter%20olmal%C4%B1", status_code=303)
+    if any(item["username"] == username for item in list_users()):
+        return RedirectResponse("/users?error=Kullan%C4%B1c%C4%B1%20zaten%20var", status_code=303)
+    with conn() as database:
+        database.execute(
+            "INSERT INTO users (username, password_hash, role, display_name, active, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, 1, ?, ?)",
+            (username, _hash_password(password), role, display_name.strip() or username, now(), now()),
+        )
+    return RedirectResponse("/users", status_code=303)
+
+
+@app.post("/users/{username}/update")
+def user_update(
+    username: str,
+    user: dict[str, Any] = Depends(require_admin),
+    display_name: str = Form(""),
+    role: str = Form("user"),
+    password: str = Form(""),
+    active: str = Form("0"),
+):
+    target = next((item for item in list_users() if item["username"] == username), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
+    if role not in {"admin", "user"}:
+        role = "user"
+    is_active = 1 if active == "1" else 0
+    if username == user["username"] and not is_active:
+        return RedirectResponse("/users?error=Kendinizi%20pasifle%C5%9Ftiremezsiniz", status_code=303)
+    fields = ["display_name = ?", "role = ?", "active = ?", "updated_at = ?"]
+    values: list[Any] = [display_name.strip() or username, role, is_active, now()]
+    if password.strip():
+        if len(password) < 6:
+            return RedirectResponse("/users?error=%C5%9Eifre%20en%20az%206%20karakter%20olmal%C4%B1", status_code=303)
+        fields.append("password_hash = ?")
+        values.append(_hash_password(password))
+    values.append(username)
+    with conn() as database:
+        database.execute(f"UPDATE users SET {', '.join(fields)} WHERE username = ?", values)
+        if not is_active:
+            database.execute("DELETE FROM sessions WHERE username = ?", (username,))
+    return RedirectResponse("/users", status_code=303)
 
 
 @app.post("/users/{username}/voice-profile")
@@ -772,7 +1132,7 @@ def user_voice_profile(
     if not profile_id:
         set_user_voice_profile(username, "", "")
         return RedirectResponse("/users", status_code=303)
-    selected = next((item for item in voice_profiles.list_profiles() if item["id"] == profile_id), None)
+    selected = next((item for item in voice_profile_list() if item["id"] == profile_id), None)
     if not selected:
         return RedirectResponse("/users?error=Profil%20bulunamad%C4%B1", status_code=303)
     set_user_voice_profile(username, selected["id"], selected["name"])
@@ -794,7 +1154,13 @@ def landing(request: Request):
     return templates.TemplateResponse(
         request,
         "landing.html",
-        {"current_user": _session_user(request), "services": INTEGRATIONS, "pending_districts": PENDING_DISTRICTS},
+        {
+            "current_user": _session_user(request),
+            "services": INTEGRATIONS,
+            "pending_districts": PENDING_DISTRICTS,
+            "imar_count": len([item for item in INTEGRATIONS if item.get("category") == "İmar"]),
+            "coverage_count": 39,
+        },
     )
 
 
@@ -808,12 +1174,52 @@ def app_page(request: Request, user: dict[str, Any] = Depends(require_auth)):
 
 
 @app.get("/queries", response_class=HTMLResponse)
-def queries_page(request: Request, user: dict[str, Any] = Depends(require_auth)):
+def queries_page(
+    request: Request,
+    user: dict[str, Any] = Depends(require_auth),
+    q: str = "",
+    status: str = "",
+    owner: str = "",
+    page: int = 1,
+):
+    page = max(1, page)
+    page_size = 25
+    jobs, total = query_jobs(user, q, status, owner, page, page_size)
+    pages = max(1, (total + page_size - 1) // page_size)
+    if page > pages:
+        page = pages
+        jobs, total = query_jobs(user, q, status, owner, page, page_size)
+    base = {k: v for k, v in {"q": q, "status": status, "owner": owner}.items() if v}
+    page_links = []
+    for number in range(max(1, page - 2), min(pages, page + 2) + 1):
+        params = dict(base, page=number)
+        page_links.append({"number": number, "url": "/queries?" + urlencode(params)})
     return templates.TemplateResponse(
         request,
         "queries.html",
-        {"current_user": user, "jobs": list_jobs_for(user)},
+        {
+            "current_user": user,
+            "jobs": jobs,
+            "total": total,
+            "page": page,
+            "pages": pages,
+            "page_links": page_links,
+            "filters": {"q": q, "status": status, "owner": owner},
+            "users": list_users() if user.get("role") == "admin" else [],
+            "status_labels": STATUS_LABELS,
+        },
     )
+
+
+@app.post("/jobs/{job_id}/delete")
+def delete_job(job_id: str, user: dict[str, Any] = Depends(require_admin)):
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="İş bulunamadı.")
+    with conn() as database:
+        database.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+    shutil.rmtree(DATA_DIR / "jobs" / job_id, ignore_errors=True)
+    return RedirectResponse("/queries", status_code=303)
 
 
 @app.get("/api/geo/provinces")
@@ -907,7 +1313,8 @@ def api_job(job_id: str, user: dict[str, Any] = Depends(require_auth)):
         "id": job["id"],
         "status": job["status"],
         "step": job["step"],
-        "error": job["error"],
+        "error": job["error"] if user.get("role") == "admin" else None,
+        "error_user": error_user_message(job["error"]),
         "result": result,
         "assets": asset_urls(job_id, job["result"]),
         "created_at": job["created_at"],
@@ -923,27 +1330,94 @@ def job_page(request: Request, job_id: str, user: dict[str, Any] = Depends(requi
     if not can_access(user, job):
         raise HTTPException(status_code=403, detail="Bu işe erişim yetkiniz yok.")
     result = job["result"]
+    input_data = job.get("input") or {}
+    display = dict((result or {}).get("parcel") or {})
+    for key in ("il", "ilce", "mahalle"):
+        if not display.get(key) and input_data.get(key):
+            display[key] = input_data.get(key)
+    if not display.get("ada") and input_data.get("ada"):
+        display["ada"] = input_data.get("ada")
+    if not display.get("parsel") and input_data.get("parsel"):
+        display["parsel"] = input_data.get("parsel")
+    if not display.get("lat") and input_data.get("lat") is not None:
+        display["lat"] = input_data.get("lat")
+        display["lon"] = input_data.get("lon")
+    for key in ("il", "ilce", "mahalle", "idari_mahalle", "tapu_mahalle"):
+        if display.get(key):
+            display[key] = tr_title(display[key])
+
     variants = video_variants(result)
+    for variant in variants.values():
+        if isinstance(variant, dict) and variant.get("status") == "done" and not variant.get("duration") and variant.get("file"):
+            variant["duration"] = _probe_seconds(DATA_DIR / "jobs" / job_id / "assets" / variant["file"]) or 0
+    job_voice_name = next(
+        (item.get("voice_profile_name") for item in variants.values() if item.get("voice_profile_name")),
+        user.get("voice_profile_name"),
+    )
+    zoning = (result or {}).get("zoning") or {}
+    geometry_area = ((result or {}).get("geometry") or {}).get("area_m2")
+    zoning_area = (zoning.get("parcel") or {}).get("alan_m2") if zoning.get("status") == "found" else None
+    area_diff = None
+    if geometry_area and zoning_area:
+        diff = abs(float(zoning_area) - float(geometry_area))
+        if diff > 0.5:
+            area_diff = {"difference": diff, "percent": diff / float(geometry_area) * 100}
+
     report_html = ""
     if result:
         report_path = DATA_DIR / "jobs" / job_id / "report.md"
         if report_path.exists():
-            report_html = markdown.markdown(
-                report_path.read_text(encoding="utf-8"), extensions=["tables", "fenced_code"]
-            )
+            report_text = report_path.read_text(encoding="utf-8")
+            # Kaynak listesi sayfadaki kaynak paneliyle tekrarlanmasın.
+            report_text = report_text.split("\n## Kaynaklar\n", 1)[0]
+            report_html = markdown.markdown(report_text, extensions=["tables", "fenced_code"])
+    raw_error = job.get("error")
     return templates.TemplateResponse(
         request,
         "job.html",
         {
             "job": job,
             "result": result,
+            "display": display,
             "assets": asset_urls(job_id, result),
+            "asset_count": asset_file_count(job_id),
+            "sources": unique_sources(result),
             "video_variants": variants,
+            "job_voice_name": job_voice_name,
+            "area_diff": area_diff,
             "report_html": report_html,
             "current_user": user,
             "google_key": GOOGLE_MAPS_API_KEY,
+            "user_error": error_user_message(raw_error),
+            "raw_error": raw_error,
         },
     )
+
+
+@app.post("/jobs/{job_id}/retry")
+def job_retry(job_id: str, user: dict[str, Any] = Depends(require_auth)):
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="İş bulunamadı.")
+    if not can_access(user, job):
+        raise HTTPException(status_code=403, detail="Bu işe erişim yetkiniz yok.")
+    new_id = create_job(job.get("input") or {}, user["username"])
+    return RedirectResponse(f"/jobs/{new_id}", status_code=303)
+
+
+@app.get("/jobs/{job_id}/thumbs/{filename}")
+def job_thumb(job_id: str, filename: str, user: dict[str, Any] = Depends(require_auth)):
+    if Path(filename).name != filename:
+        raise HTTPException(status_code=400, detail="Geçersiz dosya.")
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="İş bulunamadı.")
+    if not can_access(user, job):
+        raise HTTPException(status_code=403, detail="Bu işe erişim yetkiniz yok.")
+    path = DATA_DIR / "jobs" / job_id / "thumbs" / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Dosya bulunamadı.")
+    return FileResponse(path)
 
 
 @app.get("/jobs/{job_id}/files/{filename}")

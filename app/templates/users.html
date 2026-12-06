@@ -19,22 +19,46 @@
   </header>
   <main class="shell">
     <section class="job-head">
-      <div><div class="eyebrow">ADMIN · SES EŞLEŞTİRME</div><h1>Kullanıcılar</h1><p>Kullanıcıya hangi ses profilinin atanacağını seç.</p></div>
+      <div><div class="eyebrow">ADMIN · KULLANICI YÖNETİMİ</div><h1>Kullanıcılar</h1><p>Kullanıcı ekle, rol/şifre yönet ve ses profili ata.</p></div>
     </section>
+    {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
     <section class="panel">
       <div class="panel-head"><div><h2>{{ users|length }} kullanıcı</h2><p>Profil ataması video seslendirmesinde kullanılacak.</p></div><span class="pill">admin</span></div>
+
+      <form method="post" action="/users" class="user-create-form">
+        <label>Ad soyad<input name="display_name" placeholder="Ad Soyad" maxlength="80"></label>
+        <label>Kullanıcı adı<input name="username" placeholder="kullanici" required minlength="3" maxlength="32" autocomplete="off"></label>
+        <label>Şifre<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
+        <label>Rol<select name="role"><option value="user">Kullanıcı</option><option value="admin">Admin</option></select></label>
+        <button class="primary" type="submit">Kullanıcı ekle</button>
+      </form>
+
       <div class="user-list">
         {% for item in users %}
         <div class="user-row">
-          <div class="user-main"><strong>{{ item.display_name or item.username }}</strong><span>{{ item.username }} · {{ item.role }}</span></div>
+          <div class="user-main">
+            <strong>{{ item.display_name or item.username }}</strong>
+            <span>{{ item.username }} · {{ item.role }}{% if not item.active %} · pasif{% endif %}</span>
+            <span class="user-assigned">Atanmış: {{ item.voice_profile_name or '—' }}</span>
+          </div>
           <form method="post" action="/users/{{ item.username }}/voice-profile" class="user-profile-form">
-            <select name="profile_id">
+            <select name="profile_id" aria-label="{{ item.username }} ses profili">
               <option value="">— Ses profili yok —</option>
               {% for profile in profiles %}
-              <option value="{{ profile.id }}" {% if profile.id == item.voice_profile %}selected{% endif %}>{{ profile.name }} · {{ profile.id[:8] }}</option>
+              <option value="{{ profile.id }}" {% if profile.id == item.voice_profile %}selected{% endif %}>{{ profile.name }}{% if profile.created_label %} · {{ profile.created_label }}{% endif %}</option>
               {% endfor %}
             </select>
             <button class="primary" type="submit">Ata</button>
+          </form>
+          <form method="post" action="/users/{{ item.username }}/update" class="user-update-form">
+            <input name="display_name" value="{{ item.display_name or '' }}" placeholder="Ad soyad" aria-label="Ad soyad">
+            <select name="role" aria-label="Rol">
+              <option value="user" {% if item.role == 'user' %}selected{% endif %}>Kullanıcı</option>
+              <option value="admin" {% if item.role == 'admin' %}selected{% endif %}>Admin</option>
+            </select>
+            <input name="password" type="password" placeholder="Yeni şifre (opsiyonel)" autocomplete="new-password">
+            <label class="checkbox-label"><input type="checkbox" name="active" value="1" {% if item.active %}checked{% endif %}> Aktif</label>
+            <button class="secondary" type="submit">Kaydet</button>
           </form>
         </div>
         {% endfor %}
@@ -42,6 +66,6 @@
       {% if not profiles %}<p class="fineprint">Ses servisinden profil listesi alınamadı. Önce Profil sayfasından referans ses oluştur.</p>{% endif %}
     </section>
   </main>
-  <footer class="footer"><span>Parsel AI</span><span>Ses profili eşleştirmesi yalnızca admin tarafından yönetilir.</span></footer>
+  <footer class="footer"><span>Parsel AI</span><span>Kullanıcı yönetimi yalnızca admin tarafından yapılır.</span></footer>
 </body>
 </html>

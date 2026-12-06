@@ -15,12 +15,22 @@ def list_profiles() -> list[dict[str, Any]]:
             {
                 "id": str(item.get("id") or ""),
                 "name": str(item.get("name") or "Ses profili"),
+                "created_at": item.get("created_at"),
+                "reference": item.get("reference"),
             }
             for item in profiles
             if item.get("id")
         ]
     except Exception:
         return []
+
+
+def delete_profile(profile_id: str) -> bool:
+    try:
+        response = httpx.delete(f"{BASE_URL}/profiles/{profile_id}", timeout=30)
+        return response.status_code < 300
+    except Exception:
+        return False
 
 
 def create_profile(name: str, filename: str, data: bytes) -> dict[str, Any] | None:

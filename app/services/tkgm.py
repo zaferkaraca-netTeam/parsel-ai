@@ -3,6 +3,8 @@ from typing import Any
 
 import httpx
 
+from ..tr_text import tr_title
+
 BASE = "https://cbsapi.tkgm.gov.tr/megsiswebapi.v3.1/api"
 HEADERS = {
     "Accept": "application/json, text/plain, */*",
@@ -64,7 +66,7 @@ def _area_items(path: str) -> list[dict[str, Any]]:
         item_id = props.get("id")
         item_name = props.get("text")
         if item_id is not None and item_name:
-            result.append({"id": str(item_id), "name": str(item_name)})
+            result.append({"id": str(item_id), "name": tr_title(item_name)})
     return result
 
 
@@ -101,9 +103,9 @@ def _parcel_from_feature(feature: dict[str, Any], source: str) -> dict[str, Any]
     props = feature.get("properties") or {}
     return {
         "source": source,
-        "il": props.get("ilAd"),
-        "ilce": props.get("ilceAd"),
-        "mahalle": props.get("mahalleAd"),
+        "il": tr_title(props.get("ilAd")),
+        "ilce": tr_title(props.get("ilceAd")),
+        "mahalle": tr_title(props.get("mahalleAd")),
         "mahalle_id": props.get("mahalleId"),
         "ada": str(props.get("adaNo") or ""),
         "parsel": str(props.get("parselNo") or ""),

@@ -276,7 +276,7 @@ def write_report(path: Path, data: dict[str, Any]) -> None:
         taks = zoning.get("taks")
         kaks = zoning.get("kaks")
         if taks is None and kaks is None:
-            lines.append("**TAKS / KAKS:** imar kaydında yok; resmî imar çekmesi/plan notu gerekir.")
+            lines.append("**TAKS / KAKS:** Kayıtta yok; resmî imar çekmesi/plan notu gerekir.")
         else:
             parts = []
             if taks is not None:

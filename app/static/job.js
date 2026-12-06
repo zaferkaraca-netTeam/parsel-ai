@@ -5,12 +5,23 @@ const progressPanel = document.getElementById("progress-panel");
 const progressStep = document.getElementById("progress-step");
 const errorPanel = document.getElementById("error-panel");
 const errorText = document.getElementById("error-text");
+const slowWarning = document.getElementById("slow-warning");
+const startedAt = Date.now();
+const statusText = { queued: "Sırada", running: "İşleniyor", done: "Tamamlandı", failed: "Hata" };
 
 function showError(message) {
+  const title = document.getElementById("job-title");
+  if (title) title.textContent = "İş tamamlanamadı";
   if (errorPanel) errorPanel.classList.remove("hidden");
-  if (errorText) errorText.textContent = message;
+  if (errorText) errorText.textContent = message || "İşlem tamamlanamadı. Bilgileri kontrol edip tekrar deneyin.";
   if (progressPanel) progressPanel.classList.add("hidden");
-  if (statusLabel) statusLabel.textContent = "hata";
+  const badge = document.getElementById("job-status-badge");
+  if (badge) badge.className = "status-badge failed";
+  if (statusLabel) statusLabel.textContent = "Hata";
+}
+
+function showSlowWarning() {
+  if (slowWarning) slowWarning.classList.remove("hidden");
 }
 
 function setStep(text) {
@@ -21,15 +32,16 @@ async function poll() {
   try {
     const response = await fetch(`/api/jobs/${jobId}`);
     const data = await response.json();
-    if (statusLabel) statusLabel.textContent = data.status === "done" ? "tamamlandı" : data.status;
+    if (statusLabel) statusLabel.textContent = statusText[data.status] || data.status;
     if (data.status === "done") {
       window.location.reload();
       return;
     }
     if (data.status === "failed") {
-      showError(data.error || "Bilinmeyen hata.");
+      showError(data.error_user || "İşlem tamamlanamadı. Bilgileri kontrol edip tekrar deneyin.");
       return;
     }
+    if (Date.now() - startedAt > 180000) showSlowWarning();
     setStep(data.step || "İşleniyor…");
     setTimeout(poll, 1800);
   } catch (error) {
