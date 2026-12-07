@@ -1,6 +1,6 @@
 from typing import Any
 
-from . import altindag, cankaya, esenyurt, gisoft, keos, mamak, manavgat, netcad, umraniye
+from . import altindag, bursa_eimar, cankaya, esenyurt, gisoft, keos, mamak, manavgat, netcad, umraniye
 
 DISCLAIMER = "Belediye imar kaydı bilgi amaçlıdır; resmî işlemlerde kullanılamaz."
 
@@ -42,6 +42,20 @@ NETCAD_ANTALYA: dict[str, tuple[str, str]] = {
     "konyaalti": ("https://harita.konyaalti.bel.tr/imardurumu/", "Konyaaltı Belediyesi E-İmar"),
     "muratpasa": ("https://keos.muratpasa-bld.gov.tr/imardurumu/", "Muratpaşa Belediyesi E-İmar"),
 }
+
+NETCAD_BURSA: dict[str, tuple[str, str]] = {
+    "gursu": ("https://keos.gursu.bel.tr:446/imardurumu/", "Gürsu Belediyesi E-İmar"),
+    "karacabey": ("https://keos.karacabey.bel.tr/imardurumu/", "Karacabey Belediyesi E-İmar"),
+    "kestel": ("https://keos.kestel.bel.tr:444/imardurumu/", "Kestel Belediyesi E-İmar"),
+    "mudanya": ("https://imar.mudanya.bel.tr:444/imardurumu/", "Mudanya Belediyesi E-İmar"),
+    "mustafakemalpasa": ("http://keos.mustafakemalpasa.bel.tr/imardurumu/", "Mustafakemalpaşa Belediyesi E-İmar"),
+    "nilufer": ("https://webgis.nilufer.bel.tr/imardurumu/", "Nilüfer Belediyesi E-İmar"),
+    "orhangazi": ("https://keos.orhangazi.bel.tr/imardurumu/", "Orhangazi Belediyesi E-İmar"),
+    "osmangazi": ("https://harita.osmangazi.bel.tr/imardurumu/", "Osmangazi Belediyesi E-İmar"),
+    "yildirim": ("https://keos.yildirim.bel.tr/imardurumu/", "Yıldırım Belediyesi E-İmar"),
+}
+
+EDIRNE_MERKEZ = ("https://webgis.edirne.bel.tr/imardurumu/", "Edirne Belediyesi E-İmar")
 
 FALLBACKS: dict[str, dict[str, str]] = {
     "ayas": {
@@ -179,8 +193,8 @@ FALLBACKS: dict[str, dict[str, str]] = {
 
 
 def _key(value: Any) -> str:
-    text = str(value or "").strip().casefold()
-    for source, target in {"ı": "i", "ü": "u", "ş": "s", "ğ": "g", "ö": "o", "ç": "c", "â": "a", "î": "i"}.items():
+    text = str(value or "").strip().replace("İ", "i").casefold()
+    for source, target in {"i̇": "i", "ı": "i", "ü": "u", "ş": "s", "ğ": "g", "ö": "o", "ç": "c", "â": "a", "î": "i"}.items():
         text = text.replace(source, target)
     return text
 
@@ -226,6 +240,14 @@ def lookup(parcel: dict[str, Any]) -> dict[str, Any]:
         return netcad.lookup(parcel, base, source)
     if key == "manavgat":
         return manavgat.lookup(parcel)
+    if key in NETCAD_BURSA:
+        base, source = NETCAD_BURSA[key]
+        return netcad.lookup(parcel, base, source)
+    if key == "inegol":
+        return bursa_eimar.lookup(parcel)
+    if key == "edirne" or (key == "merkez" and _key(parcel.get("il")) == "edirne"):
+        base, source = EDIRNE_MERKEZ
+        return netcad.lookup(parcel, base, source)
     if key == "esenyurt":
         return esenyurt.lookup(parcel)
     if key in {"beylikduzu", "sariyer", "beykoz", "kagithane", "sultanbeyli"}:

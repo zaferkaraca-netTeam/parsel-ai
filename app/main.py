@@ -139,6 +139,22 @@ INTEGRATIONS = [
         "url": "/app",
     },
     {
+        "mark": "BRS",
+        "tone": "blue",
+        "name": "Bursa Netcad E-İmar",
+        "category": "İmar",
+        "description": "10 ilçede Netcad ve özel e-İmar plan fonksiyonu ve yapılaşma bilgileri.",
+        "url": "/app",
+    },
+    {
+        "mark": "ED",
+        "tone": "green",
+        "name": "Edirne E-İmar",
+        "category": "İmar",
+        "description": "Edirne Merkez'de Netcad E-İmar plan fonksiyonu ve yapılaşma bilgileri.",
+        "url": "/app",
+    },
+    {
         "mark": "GS",
         "tone": "blue",
         "name": "GiSoft CBS E-İmar",
@@ -206,6 +222,18 @@ PENDING_DISTRICTS = [
             "Akseki", "Demre", "Elmalı", "Gazipaşa", "Gündoğmuş", "İbradı",
             "Kemer", "Korkuteli", "Kumluca", "Serik",
         ],
+    },
+    {
+        "province": "Bursa",
+        "count": 7,
+        "note": "10 ilçe entegre; Gemlik, İznik, Yenişehir, Orhaneli, Keles, Harmancık ve Büyükorhan için doğrulanmış anonim e-imar bulunmuyor.",
+        "districts": ["Gemlik", "İznik", "Yenişehir", "Orhaneli", "Keles", "Harmancık", "Büyükorhan"],
+    },
+    {
+        "province": "Edirne",
+        "count": 8,
+        "note": "Edirne Merkez entegre; diğer 8 ilçede doğrulanmış anonim e-imar bulunmuyor.",
+        "districts": ["Enez", "Havsa", "İpsala", "Keşan", "Lalapaşa", "Meriç", "Süloğlu", "Uzunköprü"],
     },
 ]
 
@@ -1252,7 +1280,7 @@ def landing(request: Request):
             "services": INTEGRATIONS,
             "pending_districts": PENDING_DISTRICTS,
             "imar_count": len([item for item in INTEGRATIONS if item.get("category") == "İmar"]),
-            "coverage_count": 48,
+            "coverage_count": 59,
         },
     )
 
