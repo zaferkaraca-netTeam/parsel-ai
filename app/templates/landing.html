@@ -26,7 +26,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261207a">
+<link rel="stylesheet" href="/static/style.css?v=20261207c">
 </head>
 <body>
   <div class="grain"></div>
@@ -114,7 +114,7 @@
               <source src="{{ video.url }}" type="video/mp4">
               Tarayıcınız videoyu oynatamıyor.
             </video>
-            {% if video.duration %}<small>{{ video.duration|round(1) }} sn</small>{% endif %}
+            <small class="video-duration" data-duration>—</small>
           </article>
           {% endfor %}
         </div>
@@ -205,6 +205,19 @@
         nav.classList.remove("open");
         button.setAttribute("aria-expanded", "false");
       }));
+    })();
+    (function () {
+      const format = (seconds) => {
+        if (!Number.isFinite(seconds) || seconds <= 0) return "—";
+        return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+      };
+      document.querySelectorAll(".sample-video-card video").forEach((video) => {
+        const label = video.closest(".sample-video-card")?.querySelector("[data-duration]");
+        if (!label) return;
+        const update = () => { label.textContent = format(video.duration); };
+        if (video.readyState >= 1) update();
+        else video.addEventListener("loadedmetadata", update, { once: true });
+      });
     })();
   </script>
 </body>
