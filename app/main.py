@@ -1,10 +1,12 @@
 import hashlib
+import html
 import json
 import logging
 import os
 import re
 import secrets
 import shutil
+import smtplib
 import sqlite3
 import subprocess
 import threading
@@ -12,6 +14,7 @@ import traceback
 import uuid
 import zipfile
 from datetime import datetime, timezone, timedelta
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
@@ -40,6 +43,15 @@ FULYA_PASSWORD = os.getenv("PARSEL_USER_FULYA_PASSWORD", "")
 EDIZ_USER = "ediz"
 EDIZ_PASSWORD = os.getenv("PARSEL_USER_EDIZ_PASSWORD", "")
 GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
+PUBLIC_URL = os.getenv("PARSEL_PUBLIC_URL", "https://parsel.zk.net.tr").rstrip("/")
+SMTP_HOST = os.getenv("PARSEL_SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("PARSEL_SMTP_PORT", "587") or "587")
+SMTP_USER = os.getenv("PARSEL_SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("PARSEL_SMTP_PASSWORD", "")
+SMTP_FROM_EMAIL = os.getenv("PARSEL_SMTP_FROM_EMAIL", SMTP_USER or "no-reply@parsel.zk.net.tr")
+SMTP_FROM_NAME = os.getenv("PARSEL_SMTP_FROM_NAME", "Parsel AI")
+ADMIN_EMAIL = os.getenv("PARSEL_ADMIN_EMAIL", "")
+SAMPLE_JOB_ID = os.getenv("PARSEL_SAMPLE_JOB_ID", "45dbf9488029450393fdbccb02d58b57")
 
 INTEGRATIONS = [
     {
@@ -369,6 +381,17 @@ def init_db() -> None:
                 database.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
         if "active" not in user_columns:
             database.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+        for column, definition in {
+            "email": "TEXT",
+            "email_verified": "INTEGER NOT NULL DEFAULT 0",
+            "email_token": "TEXT",
+            "email_token_expires": "TEXT",
+            "approved_at": "TEXT",
+            "approved_by": "TEXT",
+        }.items():
+            if column not in user_columns:
+                database.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+        database.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL AND email != ''")
         database.execute(
             "CREATE TABLE IF NOT EXISTS profile_aliases ("
             "profile_id TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL)"
@@ -521,7 +544,7 @@ def voice_profile_list() -> list[dict[str, Any]]:
 def list_users() -> list[dict[str, Any]]:
     with conn() as database:
         rows = database.execute(
-            "SELECT username, role, display_name, voice_profile, voice_profile_name, created_at, active FROM users ORDER BY username"
+            "SELECT username, role, display_name, email, email_verified, voice_profile, voice_profile_name, created_at, active, approved_at, approved_by FROM users ORDER BY active ASC, username"
         ).fetchall()
     return [dict(row) for row in rows]
 
@@ -547,6 +570,90 @@ def effective_voice_profile(user: dict[str, Any]) -> tuple[str | None, str | Non
     if not row:
         return None, None
     return row["voice_profile"], row["voice_profile_name"]
+
+
+def _find_account(username: str) -> dict[str, Any] | None:
+    with conn() as database:
+        row = database.execute(
+            "SELECT username, password_hash, role, display_name, email, email_verified, active "
+            "FROM users WHERE username = ?",
+            (username.strip(),),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def _send_email(to_email: str, subject: str, text: str, html_body: str | None = None) -> bool:
+    if not to_email:
+        return False
+    if not SMTP_HOST:
+        logger.warning("SMTP yapılandırılmadığı için e-posta gönderilemedi: %s", subject)
+        return False
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = f"{SMTP_FROM_NAME} <{SMTP_FROM_EMAIL}>" if SMTP_FROM_NAME else SMTP_FROM_EMAIL
+    message["To"] = to_email
+    message.set_content(text)
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
+    try:
+        if SMTP_PORT == 465:
+            server = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=20)
+        else:
+            server = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20)
+            server.ehlo()
+            if SMTP_PORT != 25:
+                server.starttls()
+                server.ehlo()
+        if SMTP_USER:
+            server.login(SMTP_USER, SMTP_PASSWORD)
+        server.send_message(message)
+        server.quit()
+        return True
+    except Exception:
+        logger.exception("E-posta gönderimi başarısız: %s", to_email)
+        return False
+
+
+def _verification_email(username: str, email: str, token: str) -> bool:
+    link = f"{PUBLIC_URL}/verify-email?token={quote(token)}"
+    subject = "Parsel AI · E-posta adresinizi doğrulayın"
+    text = (
+        "Merhaba,\n\n"
+        "Parsel AI hesabınızı oluşturduğunuz için teşekkürler.\n"
+        f"E-posta adresinizi doğrulamak için: {link}\n\n"
+        "Bağlantı 24 saat geçerlidir. Doğrulama sonrası hesabınız admin onayına düşer.\n\n"
+        "Parsel AI"
+    )
+    body = (
+        "<p>Merhaba,</p>"
+        "<p>Parsel AI hesabınızı oluşturduğunuz için teşekkürler.</p>"
+        f'<p><a href="{html.escape(link)}">E-posta adresimi doğrula</a></p>'
+        "<p>Bağlantı 24 saat geçerlidir. Doğrulama sonrası hesabınız admin onayına düşer.</p>"
+        "<p>Parsel AI</p>"
+    )
+    return _send_email(email, subject, text, body)
+
+
+def _admin_notice_email(username: str, email: str) -> None:
+    if not ADMIN_EMAIL:
+        return
+    _send_email(
+        ADMIN_EMAIL,
+        "Parsel AI · Yeni kayıt onay bekliyor",
+        f"{username} ({email}) e-posta adresini doğruladı. /users üzerinden onaylayabilirsiniz.",
+        f"<p><b>{html.escape(username)}</b> ({html.escape(email)}) e-posta adresini doğruladı.</p>"
+        '<p><a href="' + html.escape(PUBLIC_URL + "/users") + '">Kullanıcıları aç</a></p>',
+    )
+
+
+def _welcome_email(username: str, email: str) -> None:
+    _send_email(
+        email,
+        "Parsel AI · Hesabınız açıldı",
+        "Merhaba,\n\nHesabınız admin tarafından onaylandı. Artık giriş yapabilirsiniz: "
+        f"{PUBLIC_URL}/login\n\nParsel AI",
+        f'<p>Merhaba,</p><p>Hesabınız onaylandı. <a href="{html.escape(PUBLIC_URL + "/login")}">Giriş yapın</a>.</p>',
+    )
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:
@@ -950,6 +1057,15 @@ def auth_required_handler(request: Request, _: AuthRequired):
     return RedirectResponse(f"/login?next={quote(request.url.path)}", status_code=303)
 
 
+def _login_error(username: str, password: str) -> str:
+    account = _find_account(username)
+    if account and _verify_password(password, account["password_hash"]) and not account.get("active"):
+        if account.get("email_verified"):
+            return "Hesabınız admin onayı bekliyor. Onaylandığında giriş yapabilirsiniz."
+        return "Önce e-posta adresinizi doğrulayın. Doğrulama bağlantısı e-postanıza gönderildi."
+    return "Kullanıcı adı veya şifre hatalı."
+
+
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, next: str = "/app", error: str | None = None):
     if _session_user(request):
@@ -973,13 +1089,115 @@ def login_submit(
         return templates.TemplateResponse(
             request,
             "login.html",
-            {"next": _safe_next(next), "error": "Kullanıcı adı veya şifre hatalı.", "services": INTEGRATIONS, "imar_count": len([item for item in INTEGRATIONS if item.get("category") == "İmar"])},
+            {"next": _safe_next(next), "error": _login_error(username, password), "services": INTEGRATIONS, "imar_count": len([item for item in INTEGRATIONS if item.get("category") == "İmar"])},
             status_code=401,
         )
     token = _create_session(user["username"])
     response = RedirectResponse(_safe_next(next), status_code=303)
     _set_session_cookie(response, token)
     return response
+
+
+@app.get("/register", response_class=HTMLResponse)
+def register_page(request: Request):
+    if _session_user(request):
+        return RedirectResponse("/app", status_code=303)
+    return templates.TemplateResponse(request, "register.html", {"page": "register"})
+
+
+@app.post("/register", response_class=HTMLResponse)
+def register_submit(
+    request: Request,
+    username: str = Form(...),
+    display_name: str = Form(""),
+    email: str = Form(...),
+    password: str = Form(...),
+    password2: str = Form(""),
+):
+    username = username.strip().lower()
+    email = email.strip().lower()
+    display_name = display_name.strip() or username
+    error = None
+    if not re.fullmatch(r"[a-z0-9._-]{3,32}", username):
+        error = "Kullanıcı adı 3-32 karakter olmalı; harf, rakam, nokta, tire ve alt çizgi kullanın."
+    elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        error = "Geçerli bir e-posta adresi girin."
+    elif len(password) < 8:
+        error = "Şifre en az 8 karakter olmalı."
+    elif password != password2:
+        error = "Şifreler birbiriyle eşleşmiyor."
+    if error:
+        return templates.TemplateResponse(request, "register.html", {"page": "register", "error": error}, status_code=400)
+
+    with conn() as database:
+        if database.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+            error = "Bu kullanıcı adı zaten kullanılıyor."
+        elif database.execute("SELECT 1 FROM users WHERE email = ? AND email != ''", (email,)).fetchone():
+            error = "Bu e-posta adresi zaten kayıtlı."
+    if error:
+        return templates.TemplateResponse(request, "register.html", {"page": "register", "error": error}, status_code=409)
+
+    token = secrets.token_urlsafe(32)
+    expires = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
+    with conn() as database:
+        database.execute(
+            "INSERT INTO users (username, password_hash, role, display_name, email, email_verified, "
+            "email_token, email_token_expires, active, created_at, updated_at) "
+            "VALUES (?, ?, 'user', ?, ?, 0, ?, ?, 0, ?, ?)",
+            (username, _hash_password(password), display_name, email, token, expires, now(), now()),
+        )
+    if not _verification_email(username, email, token):
+        with conn() as database:
+            database.execute("DELETE FROM users WHERE username = ? AND active = 0 AND email_verified = 0", (username,))
+        return templates.TemplateResponse(
+            request,
+            "register.html",
+            {"page": "register", "error": "Doğrulama e-postası gönderilemedi. Lütfen tekrar deneyin veya yöneticiyle iletişime geçin."},
+            status_code=503,
+        )
+    return templates.TemplateResponse(request, "register.html", {"page": "sent", "email": email})
+
+
+@app.get("/verify-email", response_class=HTMLResponse)
+def verify_email(request: Request, token: str = ""):
+    with conn() as database:
+        account = database.execute(
+            "SELECT username, email, email_token_expires FROM users "
+            "WHERE email_token = ? AND email_verified = 0",
+            (token,),
+        ).fetchone() if token else None
+        if not account or not account["email_token_expires"] or account["email_token_expires"] < now():
+            return templates.TemplateResponse(
+                request,
+                "verify.html",
+                {"page": "invalid", "error": "Doğrulama bağlantısı geçersiz veya süresi dolmuş."},
+                status_code=400,
+            )
+        database.execute(
+            "UPDATE users SET email_verified = 1, email_token = NULL, email_token_expires = NULL, updated_at = ? "
+            "WHERE username = ?",
+            (now(), account["username"]),
+        )
+    _admin_notice_email(account["username"], account["email"])
+    return templates.TemplateResponse(request, "verify.html", {"page": "verified", "account": dict(account)})
+
+
+@app.post("/users/{username}/approve")
+def user_approve(username: str, user: dict[str, Any] = Depends(require_admin)):
+    target = _find_account(username)
+    if not target:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı.")
+    if target.get("active"):
+        return RedirectResponse("/users", status_code=303)
+    if not target.get("email_verified"):
+        return RedirectResponse("/users?error=E-posta%20do%C4%9Frulanmadan%20onaylanamaz", status_code=303)
+    with conn() as database:
+        database.execute(
+            "UPDATE users SET active = 1, approved_at = ?, approved_by = ?, updated_at = ? WHERE username = ?",
+            (now(), user["username"], now(), username),
+        )
+    _welcome_email(username, target.get("email") or "")
+    return RedirectResponse("/users", status_code=303)
 
 
 @app.post("/logout")
@@ -1205,7 +1423,10 @@ def robots():
         "User-agent: *",
         "Allow: /$",
         "Allow: /static/",
+        "Allow: /sample/",
         "Disallow: /app",
+        "Disallow: /register",
+        "Disallow: /verify-email",
         "Disallow: /queries",
         "Disallow: /users",
         "Disallow: /profile",
@@ -1254,7 +1475,7 @@ def apple_touch_icon():
 async def seo_headers(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    private = path == "/login" or path.startswith(("/app", "/queries", "/users", "/profile", "/jobs", "/api"))
+    private = path in {"/login", "/register", "/verify-email"} or path.startswith(("/app", "/queries", "/users", "/profile", "/jobs", "/api"))
     if private:
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
     return response
@@ -1270,6 +1491,84 @@ def health() -> dict[str, Any]:
     }
 
 
+def sample_context() -> dict[str, Any] | None:
+    job = get_job(SAMPLE_JOB_ID)
+    if not job or job.get("status") != "done" or not job.get("result"):
+        return None
+    result = job["result"]
+    variants = video_variants(result)
+    assets = result.get("assets") or {}
+    videos = []
+    for aspect in ("16:9", "9:16"):
+        variant = variants.get(aspect) or {}
+        filename = str(variant.get("file") or "")
+        if variant.get("status") != "done" or not filename:
+            continue
+        path = DATA_DIR / "jobs" / SAMPLE_JOB_ID / "assets" / filename
+        if not path.is_file():
+            continue
+        poster = ""
+        still = DATA_DIR / "jobs" / SAMPLE_JOB_ID / "assets" / "video_still.png"
+        if still.is_file():
+            poster = f"/sample/files/{quote('video_still.png')}"
+        videos.append({
+            "aspect": aspect,
+            "label": "16:9 tanıtım" if aspect == "16:9" else "9:16 Shorts / Reels",
+            "url": f"/sample/files/{quote(filename)}",
+            "poster": poster,
+            "duration": variant.get("duration"),
+            "width": variant.get("width"),
+            "height": variant.get("height"),
+        })
+    if not videos:
+        return None
+    parcel = result.get("parcel") or {}
+    zoning = result.get("zoning") or {}
+    plan = (zoning.get("plan") or [{}])[0] if zoning.get("plan") else {}
+    il = tr_title(parcel.get("il"))
+    ilce = tr_title(parcel.get("ilce"))
+    mahalle = tr_title(parcel.get("mahalle"))
+    ada = parcel.get("ada") or ""
+    parsel = parcel.get("parsel") or ""
+    area = parcel.get("alan_text") or parcel.get("alan")
+    image = ""
+    for candidate in ("satellite_overlay.png", "satellite_context.png", "parcel_plan.png"):
+        if candidate in assets and (DATA_DIR / "jobs" / SAMPLE_JOB_ID / "assets" / candidate).is_file():
+            image = f"/sample/files/{quote(candidate)}"
+            break
+    return {
+        "title": f"{il} / {ilce} / {mahalle} · {ada}/{parsel}",
+        "eyebrow": "ÖRNEK SORGU",
+        "area": area,
+        "plan": plan.get("label") or "İmar bilgisi",
+        "plan_source": zoning.get("source") or "Belediye imar kaydı",
+        "image": image,
+        "videos": videos,
+        "disclaimer": zoning.get("disclaimer") or "Bilgi amaçlıdır; resmî imar belgesi değildir.",
+    }
+
+
+@app.get("/sample/files/{filename}")
+def sample_file(filename: str):
+    if Path(filename).name != filename:
+        raise HTTPException(status_code=400, detail="Geçersiz dosya.")
+    job = get_job(SAMPLE_JOB_ID)
+    if not job or not job.get("result"):
+        raise HTTPException(status_code=404, detail="Örnek sorgu bulunamadı.")
+    result = job["result"]
+    allowed = set((result.get("assets") or {}).keys())
+    for variant in video_variants(result).values():
+        if variant.get("file"):
+            allowed.add(str(variant["file"]))
+    allowed.add("video_still.png")
+    if filename not in allowed:
+        raise HTTPException(status_code=404, detail="Dosya bulunamadı.")
+    path = DATA_DIR / "jobs" / SAMPLE_JOB_ID / "assets" / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Dosya bulunamadı.")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.get("/", response_class=HTMLResponse)
 def landing(request: Request):
     return templates.TemplateResponse(
@@ -1281,6 +1580,7 @@ def landing(request: Request):
             "pending_districts": PENDING_DISTRICTS,
             "imar_count": len([item for item in INTEGRATIONS if item.get("category") == "İmar"]),
             "coverage_count": 59,
+            "sample": sample_context(),
         },
     )
 

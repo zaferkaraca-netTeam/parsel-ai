@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kayıt ol · Parsel AI</title>
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="manifest" href="/static/site.webmanifest">
+  <meta name="theme-color" content="#0a1322">
+  <link rel="stylesheet" href="/static/style.css?v=20261207a">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar landing-topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta"><a class="quiet-link" href="/">Ana sayfa</a><a class="quiet-link" href="/login">Giriş yap</a></div>
+  </header>
+
+  <main class="auth-shell register-shell">
+    <section class="auth-story">
+      <div class="eyebrow">PARSEL AI · YENİ HESAP</div>
+      <h1>Kayıt ol,<br><em>onayla başla.</em></h1>
+      <p class="lede">Hesabını oluştur, e-posta adresini doğrula ve ekibimizin onayından sonra paneli kullanmaya başla.</p>
+      <div class="register-steps">
+        <div><b>01</b><span>Formu doldur</span></div>
+        <div><b>02</b><span>E-postanı doğrula</span></div>
+        <div><b>03</b><span>Admin onayı bekle</span></div>
+      </div>
+      <div class="login-info">
+        <strong>Neden onay?</strong>
+        <p>Parsel AI erişimi kontrollü bir çalışma alanıdır. Herkes kayıt olabilir; hesaplar e-posta doğrulamasından sonra yönetici onayıyla açılır.</p>
+      </div>
+    </section>
+
+    <section class="panel login-card auth-card">
+      {% if page == 'sent' %}
+      <div class="eyebrow">E-POSTA GÖNDERİLDİ</div>
+      <h2>Son bir adım.</h2>
+      <p class="lede"><b><!--email_off-->{{ email }}<!--/email_off--></b> adresine doğrulama bağlantısı gönderdik. Bağlantıya tıkladıktan sonra hesabın admin onayına düşecek.</p>
+      <div class="notice success">E-posta doğrulaması tamamlandığında hesabın <b>onay bekliyor</b> durumuna geçer. Onaylandığında giriş yapabilirsin.</div>
+      <a class="primary" href="/login">Giriş sayfasına git <span>→</span></a>
+      <p class="fineprint">E-posta gelmediyse spam klasörünü kontrol et. Bağlantı 24 saat geçerlidir.</p>
+      {% else %}
+      <div class="eyebrow">HESAP OLUŞTUR</div>
+      <h2>Parsel AI’a katıl.</h2>
+      <p class="lede">Kayıt sonrası hesabın otomatik açılmaz; önce e-posta doğrulaması, sonra admin onayı gerekir.</p>
+      {% if error %}<div class="form-status error">{{ error }}</div>{% endif %}
+      <form method="post" action="/register" class="login-form register-form">
+        <label>Ad soyad<input name="display_name" autocomplete="name" placeholder="Ad Soyad" maxlength="80"></label>
+        <label>Kullanıcı adı<input name="username" autocomplete="username" required minlength="3" maxlength="32" placeholder="kullanici"></label>
+        <label>E-posta<input name="email" type="email" autocomplete="email" required placeholder="ornek@firma.com"></label>
+        <label>Şifre<input name="password" type="password" autocomplete="new-password" required minlength="8" placeholder="En az 8 karakter"></label>
+        <label>Şifre tekrar<input name="password2" type="password" autocomplete="new-password" required minlength="8" placeholder="Şifreyi tekrar gir"></label>
+        <button class="primary" type="submit">Kayıt ol <span>→</span></button>
+      </form>
+      <div class="login-info">
+        <strong>Onay sonrası açılacaktır</strong>
+        <p>E-posta doğrulamasından sonra hesabın yönetici onayına düşer. Onaylanınca aynı kullanıcı adı ve şifreyle giriş yapabilirsin.</p>
+      </div>
+      <p class="fineprint">Zaten hesabın var mı? <a href="/login">Giriş yap</a></p>
+      {% endif %}
+    </section>
+  </main>
+
+  <footer class="footer"><span>Parsel AI</span><span>Bilgi amaçlıdır; resmî tapu/imar belgesi değildir.</span></footer>
+</body>
+</html>

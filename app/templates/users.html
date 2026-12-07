@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261206l">
+<link rel="stylesheet" href="/static/style.css?v=20261207a">
 </head>
 <body>
   <div class="grain"></div>
@@ -43,8 +43,14 @@
         <div class="user-row">
           <div class="user-main">
             <strong>{{ item.display_name or item.username }}</strong>
-            <span>{{ item.username }} · {{ item.role }}{% if not item.active %} · pasif{% endif %}</span>
+            <span>{{ item.username }} · {{ item.role }}{% if not item.active %} · {% if item.email_verified %}onay bekliyor{% else %}e-posta doğrulanmadı{% endif %}{% endif %}</span>
+            {% if item.email %}<span class="user-email">{{ item.email }}</span>{% endif %}
             <span class="user-assigned">Atanmış: {{ item.voice_profile_name or '—' }}</span>
+            {% if not item.active %}
+            <form method="post" action="/users/{{ item.username }}/approve" class="user-approve-form">
+              <button class="primary" type="submit" {% if not item.email_verified %}disabled title="Önce e-posta doğrulaması gerekir"{% endif %}>Onayla</button>
+            </form>
+            {% endif %}
           </div>
           <form method="post" action="/users/{{ item.username }}/voice-profile" class="user-profile-form">
             <select name="profile_id" aria-label="{{ item.username }} ses profili">

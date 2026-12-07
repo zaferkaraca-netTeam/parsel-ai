@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E-posta doğrulama · Parsel AI</title>
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="manifest" href="/static/site.webmanifest">
+  <meta name="theme-color" content="#0a1322">
+  <link rel="stylesheet" href="/static/style.css?v=20261207a">
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar landing-topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta"><a class="quiet-link" href="/">Ana sayfa</a><a class="quiet-link" href="/login">Giriş yap</a></div>
+  </header>
+  <main class="auth-shell register-shell">
+    <section class="auth-story">
+      <div class="eyebrow">PARSEL AI · E-POSTA DOĞRULAMA</div>
+      <h1>{% if page == 'verified' %}Doğrulandı,<br><em>onay sırası.</em>{% else %}Bağlantı<br><em>geçersiz.</em>{% endif %}</h1>
+      <p class="lede">{% if page == 'verified' %}E-posta adresin doğrulandı. Hesabın artık yönetici onayı bekliyor; onaylandığında giriş yapabilirsin.{% else %}Doğrulama bağlantısı kullanılmış veya süresi dolmuş olabilir. Yeniden kayıt olmayı deneyebilirsin.{% endif %}</p>
+    </section>
+    <section class="panel login-card auth-card">
+      {% if page == 'verified' %}
+      <div class="eyebrow">E-POSTA DOĞRULANDI</div>
+      <h2>Onay bekleniyor.</h2>
+      <p class="lede">Hesabın <b>{{ account.username }}</b> yönetici onayına düştü. Onaylandığında e-posta ile bilgilendirileceksin.</p>
+      <div class="notice success">Onay sonrası aynı kullanıcı adı ve şifreyle giriş yapabilirsin.</div>
+      <a class="primary" href="/login">Giriş sayfasına git <span>→</span></a>
+      {% else %}
+      <div class="eyebrow">DOĞRULAMA HATASI</div>
+      <h2>Bağlantı geçersiz.</h2>
+      <p class="lede">{{ error or 'Doğrulama bağlantısı geçersiz veya süresi dolmuş.' }}</p>
+      <a class="primary" href="/register">Yeniden kayıt ol <span>→</span></a>
+      <p class="fineprint">Sorun devam ederse yöneticiyle iletişime geç.</p>
+      {% endif %}
+    </section>
+  </main>
+  <footer class="footer"><span>Parsel AI</span><span>Bilgi amaçlıdır; resmî tapu/imar belgesi değildir.</span></footer>
+</body>
+</html>

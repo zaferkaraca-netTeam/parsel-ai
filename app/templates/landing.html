@@ -26,7 +26,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261206l">
+<link rel="stylesheet" href="/static/style.css?v=20261207a">
 </head>
 <body>
   <div class="grain"></div>
@@ -34,6 +34,7 @@
     <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
     <button class="menu-toggle" type="button" aria-controls="landing-nav" aria-expanded="false" aria-label="Menüyü aç">☰</button>
     <nav class="landing-nav" id="landing-nav">
+      <a href="#ornek">Örnek sorgu</a>
       <a href="#ozellikler">Özellikler</a>
       <a href="#entegrasyonlar">Entegrasyonlar</a>
       <a href="#kalanlar">Kalanlar</a>
@@ -45,7 +46,7 @@
       <a class="primary small-cta" href="/app">Panele git <span>→</span></a>
       {% else %}
       <a class="quiet-link" href="/login">Giriş yap</a>
-      <a class="primary small-cta" href="/login">Panele gir <span>→</span></a>
+      <a class="primary small-cta" href="/register">Kayıt ol <span>→</span></a>
       {% endif %}
     </div>
   </header>
@@ -60,10 +61,12 @@
           {% if current_user %}
           <a class="primary" href="/app">Panele git <span>→</span></a>
           {% else %}
-          {% if current_user %}<a class="primary" href="/app">Panele git <span>→</span></a>{% else %}<a class="primary" href="/login">Giriş yap <span>→</span></a>{% endif %}
+          <a class="primary" href="/register">Kayıt ol <span>→</span></a>
+          <a class="ghost-link" href="/login">Giriş yap <span>→</span></a>
           {% endif %}
-          <a class="ghost-link" href="#entegrasyonlar">Entegrasyonları gör <span>↓</span></a>
+          <a class="ghost-link" href="#ornek">Örnek sorguyu gör <span>↓</span></a>
         </div>
+        {% if not current_user %}<p class="register-note">Herkes kayıt olabilir. Hesaplar e-posta doğrulaması ve admin onayı sonrası açılır.</p>{% endif %}
         <div class="hero-proof">
           <span><i class="proof-dot"></i> TKGM + {{ imar_count }} imar entegrasyonu</span>
           <span><i class="proof-dot"></i> 16:9 ve 9:16 video</span>
@@ -83,6 +86,41 @@
         <div class="orbit-chip chip-voice">SES</div>
       </div></div>
     </section>
+
+    {% if sample %}
+    <section id="ornek" class="landing-section sample-section">
+      <div class="section-heading">
+        <div><div class="eyebrow">{{ sample.eyebrow }}</div><h2>Panelde üretilen gerçek bir çıktı.</h2></div>
+        <p>Örnek sorgu, TKGM parseli + belediye imar kaydı + uydu görselleri + sesli video paketini birlikte gösterir.</p>
+      </div>
+      <div class="sample-grid">
+        <div class="sample-copy panel">
+          <span class="sample-tag">CANLI ÖRNEK</span>
+          <h3>{{ sample.title }}</h3>
+          <div class="sample-metrics">
+            <div><span>Alan</span><strong>{{ sample.area }} m²</strong></div>
+            <div><span>Fonksiyon</span><strong>{{ sample.plan }}</strong></div>
+            <div><span>Kaynak</span><strong>{{ sample.plan_source }}</strong></div>
+          </div>
+          {% if sample.image %}<img class="sample-image" src="{{ sample.image }}" alt="Örnek parsel uydu görünümü" loading="lazy">{% endif %}
+          <p class="fineprint">{{ sample.disclaimer }}</p>
+          <a class="primary" href="/register">Kendi parselini dene <span>→</span></a>
+        </div>
+        <div class="sample-videos">
+          {% for video in sample.videos %}
+          <article class="sample-video-card {% if video.aspect == '9:16' %}vertical{% endif %}">
+            <div class="sample-video-head"><span>{{ video.label }}</span><b>{{ video.aspect }}</b></div>
+            <video controls playsinline preload="metadata" {% if video.poster %}poster="{{ video.poster }}"{% endif %}>
+              <source src="{{ video.url }}" type="video/mp4">
+              Tarayıcınız videoyu oynatamıyor.
+            </video>
+            {% if video.duration %}<small>{{ video.duration|round(1) }} sn</small>{% endif %}
+          </article>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+    {% endif %}
 
     <section class="landing-stats">
       <div><strong>01</strong><span>Ada/parsel veya koordinat</span></div>
@@ -145,8 +183,8 @@
     </section>
 
     <section class="landing-cta">
-      <div><div class="eyebrow">HAZIR MISIN?</div><h2>Bir parselle başla.</h2><p>Panele gir; sorgu geçmişin, ses profilin ve video üretimin tek yerde.</p></div>
-      {% if current_user %}<a class="primary" href="/app">Panele git <span>→</span></a>{% else %}<a class="primary" href="/login">Giriş yap <span>→</span></a>{% endif %}
+      <div><div class="eyebrow">HAZIR MISIN?</div><h2>Bir parselle başla.</h2><p>Kayıt ol; e-posta doğrulaması ve admin onayından sonra sorgu geçmişin, ses profilin ve video üretimin tek yerde.</p></div>
+      {% if current_user %}<a class="primary" href="/app">Panele git <span>→</span></a>{% else %}<a class="primary" href="/register">Kayıt ol <span>→</span></a>{% endif %}
     </section>
   </main>
 
