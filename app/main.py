@@ -135,7 +135,7 @@ INTEGRATIONS = [
         "tone": "teal",
         "name": "Antalya Netcad E-İmar",
         "category": "İmar",
-        "description": "Kepez, Konyaaltı ve Muratpaşa'da Netcad E-İmar plan fonksiyonu ve yapılaşma bilgileri.",
+        "description": "9 ilçede Netcad/E-ÇAP plan fonksiyonu ve yapılaşma bilgileri.",
         "url": "/app",
     },
     {
@@ -200,12 +200,11 @@ PENDING_DISTRICTS = [
     },
     {
         "province": "Antalya",
-        "count": 16,
-        "note": "Kepez, Konyaaltı ve Muratpaşa entegre; diğer 16 ilçede doğrulanmış anonim e-imar bulunmuyor.",
+        "count": 10,
+        "note": "Alanya, Aksu, Döşemealtı, Finike, Kaş, Kepez, Konyaaltı, Manavgat ve Muratpaşa entegre; diğer 10 ilçede doğrulanmış anonim e-imar bulunmuyor.",
         "districts": [
-            "Akseki", "Aksu", "Alanya", "Demre", "Döşemealtı", "Elmalı", "Finike",
-            "Gazipaşa", "Gündoğmuş", "İbradı", "Kaş", "Kemer", "Korkuteli",
-            "Kumluca", "Manavgat", "Serik",
+            "Akseki", "Demre", "Elmalı", "Gazipaşa", "Gündoğmuş", "İbradı",
+            "Kemer", "Korkuteli", "Kumluca", "Serik",
         ],
     },
 ]
@@ -1238,7 +1237,7 @@ def landing(request: Request):
             "services": INTEGRATIONS,
             "pending_districts": PENDING_DISTRICTS,
             "imar_count": len([item for item in INTEGRATIONS if item.get("category") == "İmar"]),
-            "coverage_count": 42,
+            "coverage_count": 48,
         },
     )
 

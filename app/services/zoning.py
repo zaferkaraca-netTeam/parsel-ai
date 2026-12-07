@@ -1,6 +1,6 @@
 from typing import Any
 
-from . import altindag, cankaya, esenyurt, gisoft, keos, mamak, netcad, umraniye
+from . import altindag, cankaya, esenyurt, gisoft, keos, mamak, manavgat, netcad, umraniye
 
 DISCLAIMER = "Belediye imar kaydı bilgi amaçlıdır; resmî işlemlerde kullanılamaz."
 
@@ -33,6 +33,11 @@ NETCAD_ISTANBUL: dict[str, tuple[str, str]] = {
 }
 
 NETCAD_ANTALYA: dict[str, tuple[str, str]] = {
+    "alanya": ("https://keos.alanya.bel.tr/imardurumu/", "Alanya Belediyesi E-İmar"),
+    "aksu": ("https://keos.aksu.bel.tr/imardurumu/", "Aksu Belediyesi E-İmar"),
+    "dosemealti": ("https://keos.dosemealti.bel.tr/imardurumu/", "Döşemealtı Belediyesi E-İmar"),
+    "finike": ("https://keos.finike.bel.tr/imardurumu/", "Finike Belediyesi E-İmar"),
+    "kas": ("http://keos.kas.bel.tr/imardurumu/", "Kaş Belediyesi E-İmar"),
     "kepez": ("https://keos.kepez.bel.tr/imardurumu/", "Kepez Belediyesi E-İmar"),
     "konyaalti": ("https://harita.konyaalti.bel.tr/imardurumu/", "Konyaaltı Belediyesi E-İmar"),
     "muratpasa": ("https://keos.muratpasa-bld.gov.tr/imardurumu/", "Muratpaşa Belediyesi E-İmar"),
@@ -219,6 +224,8 @@ def lookup(parcel: dict[str, Any]) -> dict[str, Any]:
     if key in NETCAD_ANTALYA:
         base, source = NETCAD_ANTALYA[key]
         return netcad.lookup(parcel, base, source)
+    if key == "manavgat":
+        return manavgat.lookup(parcel)
     if key == "esenyurt":
         return esenyurt.lookup(parcel)
     if key in {"beylikduzu", "sariyer", "beykoz", "kagithane", "sultanbeyli"}:
