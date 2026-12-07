@@ -4,6 +4,10 @@ from typing import Any
 import httpx
 
 BASE_URL = os.getenv("PARSEL_VOICE_SERVICE_URL", "http://172.18.0.1:8105").rstrip("/")
+ELEVENLABS_API_KEY = os.getenv("PARSEL_ELEVENLABS_API_KEY", "")
+ELEVENLABS_VOICE_ID = os.getenv("PARSEL_ELEVENLABS_VOICE_ID", "")
+ELEVENLABS_MODEL = os.getenv("PARSEL_ELEVENLABS_MODEL", "eleven_multilingual_v2")
+ELEVENLABS_PROFILE_ID = os.getenv("PARSEL_ELEVENLABS_PROFILE_ID", "6c043b8a0bee")
 
 
 def list_profiles() -> list[dict[str, Any]]:
@@ -50,9 +54,38 @@ def create_profile(name: str, filename: str, data: bytes) -> dict[str, Any] | No
         return None
 
 
+def _elevenlabs_synthesize(text: str, profile_id: str) -> bytes | None:
+    if not ELEVENLABS_API_KEY or not ELEVENLABS_VOICE_ID or profile_id != ELEVENLABS_PROFILE_ID:
+        return None
+    try:
+        response = httpx.post(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVENLABS_VOICE_ID}",
+            params={"output_format": "mp3_44100_128"},
+            headers={"xi-api-key": ELEVENLABS_API_KEY, "Content-Type": "application/json"},
+            json={
+                "text": text,
+                "model_id": ELEVENLABS_MODEL,
+                "voice_settings": {
+                    "stability": 0.5,
+                    "similarity_boost": 0.75,
+                    "style": 0.0,
+                    "use_speaker_boost": True,
+                },
+            },
+            timeout=300,
+        )
+        response.raise_for_status()
+        return response.content or None
+    except Exception:
+        return None
+
+
 def synthesize(text: str, profile_id: str, language: str = "tr", speed: float = 0.95) -> bytes | None:
     if not profile_id or not (text or "").strip():
         return None
+    eleven = _elevenlabs_synthesize(text, profile_id)
+    if eleven:
+        return eleven
     try:
         response = httpx.post(
             f"{BASE_URL}/tts",
