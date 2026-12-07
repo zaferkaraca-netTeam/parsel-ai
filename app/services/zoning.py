@@ -32,6 +32,12 @@ NETCAD_ISTANBUL: dict[str, tuple[str, str]] = {
     "kartal": ("https://belnet.kartal.bel.tr/imardurumu/", "Kartal Belediyesi E-İmar"),
 }
 
+NETCAD_ANTALYA: dict[str, tuple[str, str]] = {
+    "kepez": ("https://keos.kepez.bel.tr/imardurumu/", "Kepez Belediyesi E-İmar"),
+    "konyaalti": ("https://harita.konyaalti.bel.tr/imardurumu/", "Konyaaltı Belediyesi E-İmar"),
+    "muratpasa": ("https://keos.muratpasa-bld.gov.tr/imardurumu/", "Muratpaşa Belediyesi E-İmar"),
+}
+
 FALLBACKS: dict[str, dict[str, str]] = {
     "ayas": {
         "url": "https://ayas.bel.tr/imarplanlari",
@@ -209,6 +215,9 @@ def lookup(parcel: dict[str, Any]) -> dict[str, Any]:
         )
     if key in NETCAD_ISTANBUL:
         base, source = NETCAD_ISTANBUL[key]
+        return netcad.lookup(parcel, base, source)
+    if key in NETCAD_ANTALYA:
+        base, source = NETCAD_ANTALYA[key]
         return netcad.lookup(parcel, base, source)
     if key == "esenyurt":
         return esenyurt.lookup(parcel)
