@@ -40,20 +40,28 @@ def _num(value: Any) -> str:
         return str(value)
 
 
+def _area_text(value: Any) -> str:
+    try:
+        text = f"{float(value):,.2f}"
+        return text.replace(",", "X").replace(".", ",").replace("X", ".")
+    except Exception:
+        return str(value)
+
+
 def narration(data: dict[str, Any]) -> str:
     parcel = data.get("parcel") or {}
     info = data.get("geometry") or {}
     zoning = data.get("zoning") or data.get("keos") or {}
     plan = (zoning.get("plan") or [{}])[0]
     source = zoning.get("source") or "Belediye imar kaydı"
-    area = info.get("area_m2")
+    area = parcel.get("alan") or info.get("area_m2")
     floor = plan.get("max_floors")
     label = plan.get("label") or "plan fonksiyonu"
     building = data.get("building_name")
     text = (
         f"{building + ' olarak bilinen ' if building else ''}{parcel.get('il')} {parcel.get('ilce')} {parcel.get('mahalle')} mahallesinde, "
         f"{parcel.get('ada')} ada {parcel.get('parsel')} parsel. "
-        f"Yaklaşık {_num(area)} metrekarelik bu parselin TKGM kadastral sınırlarını, "
+        f"Yaklaşık {_area_text(area)} metrekarelik bu parselin Tapu ve Kadastro Genel Müdürlüğü kadastral sınırlarını, "
         "uydu görüntülerini ve sokak çevresini birlikte görüyoruz. "
         f"{source} kaydında plan fonksiyonu {label} olarak görünüyor"
     )
@@ -116,7 +124,7 @@ def _payload(data: dict[str, Any], aspect: str, materials: list[str], script: st
         "video_materials": [{"provider": "local", "url": item, "duration": 0} for item in materials],
         "voice_name": "tr-TR-EmelNeural-Female",
         "voice_volume": 1.0,
-        "voice_rate": 0.85,
+        "voice_rate": 0.95,
         "bgm_type": "",
         "bgm_volume": 0.0,
         "subtitle_enabled": True,

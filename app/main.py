@@ -1507,14 +1507,15 @@ def sample_context() -> dict[str, Any] | None:
         path = DATA_DIR / "jobs" / SAMPLE_JOB_ID / "assets" / filename
         if not path.is_file():
             continue
+        version = int(path.stat().st_mtime)
         poster = ""
         still = DATA_DIR / "jobs" / SAMPLE_JOB_ID / "assets" / "video_still.png"
         if still.is_file():
-            poster = f"/sample/files/{quote('video_still.png')}"
+            poster = f"/sample/files/{quote('video_still.png')}?v={int(still.stat().st_mtime)}"
         videos.append({
             "aspect": aspect,
             "label": "16:9 tanıtım" if aspect == "16:9" else "9:16 Shorts / Reels",
-            "url": f"/sample/files/{quote(filename)}",
+            "url": f"/sample/files/{quote(filename)}?v={version}",
             "poster": poster,
             "duration": variant.get("duration"),
             "width": variant.get("width"),
@@ -1534,7 +1535,7 @@ def sample_context() -> dict[str, Any] | None:
     image = ""
     for candidate in ("satellite_overlay.png", "satellite_context.png", "parcel_plan.png"):
         if candidate in assets and (DATA_DIR / "jobs" / SAMPLE_JOB_ID / "assets" / candidate).is_file():
-            image = f"/sample/files/{quote(candidate)}"
+            image = f"/sample/files/{quote(candidate)}?v={int((DATA_DIR / 'jobs' / SAMPLE_JOB_ID / 'assets' / candidate).stat().st_mtime)}"
             break
     return {
         "title": f"{il} / {ilce} / {mahalle} · {ada}/{parsel}",
