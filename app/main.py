@@ -506,6 +506,21 @@ def set_user_voice_profile(username: str, profile_id: str, profile_name: str) ->
         )
 
 
+def effective_voice_profile(user: dict[str, Any]) -> tuple[str | None, str | None]:
+    if user.get("voice_profile"):
+        return user.get("voice_profile"), user.get("voice_profile_name")
+    with conn() as database:
+        row = database.execute(
+            "SELECT voice_profile, voice_profile_name FROM users "
+            "WHERE role = 'admin' AND active = 1 AND voice_profile IS NOT NULL AND voice_profile != '' "
+            "ORDER BY username = ? DESC, username LIMIT 1",
+            (ADMIN_USER,),
+        ).fetchone()
+    if not row:
+        return None, None
+    return row["voice_profile"], row["voice_profile_name"]
+
+
 def get_job(job_id: str) -> dict[str, Any] | None:
     with conn() as database:
         row = database.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -1358,20 +1373,21 @@ def api_create_video(job_id: str, payload: VideoRequest, user: dict[str, Any] = 
         _video_running.add(key)
     result = job.get("result") or {}
     variants = video_variants(result)
+    voice_profile, voice_profile_name = effective_voice_profile(user)
     variants[aspect] = {
         "status": "queued",
         "progress": 0,
         "aspect": aspect,
         "provider": "MoneyPrinterTurbo",
         "error": None,
-        "voice_profile": user.get("voice_profile"),
-        "voice_profile_name": user.get("voice_profile_name"),
+        "voice_profile": voice_profile,
+        "voice_profile_name": voice_profile_name,
     }
     result["video_variants"] = variants
     set_job(job_id, result=result)
     threading.Thread(
         target=_video_worker,
-        args=(job_id, aspect, user.get("voice_profile"), user.get("voice_profile_name")),
+        args=(job_id, aspect, voice_profile, voice_profile_name),
         daemon=True,
     ).start()
     return {"status": "queued", "aspect": aspect}
