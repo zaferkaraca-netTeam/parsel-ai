@@ -153,7 +153,7 @@ def _replace_audio(video_path: Path, audio_path: Path) -> None:
             ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(video_path), "-i", str(audio_path),
             "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "copy", "-c:a", "aac", "-shortest", str(temp),
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", str(temp),
         ],
         capture_output=True, text=True, timeout=300,
     )
