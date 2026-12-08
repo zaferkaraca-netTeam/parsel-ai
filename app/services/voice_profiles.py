@@ -1,3 +1,4 @@
+import json
 import os
 from typing import Any
 
@@ -8,6 +9,12 @@ ELEVENLABS_API_KEY = os.getenv("PARSEL_ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE_ID = os.getenv("PARSEL_ELEVENLABS_VOICE_ID", "")
 ELEVENLABS_MODEL = os.getenv("PARSEL_ELEVENLABS_MODEL", "eleven_multilingual_v2")
 ELEVENLABS_PROFILE_ID = os.getenv("PARSEL_ELEVENLABS_PROFILE_ID", "6c043b8a0bee")
+try:
+    ELEVENLABS_VOICE_MAP = json.loads(os.getenv("PARSEL_ELEVENLABS_VOICE_MAP", "{}") or "{}")
+except (TypeError, ValueError):
+    ELEVENLABS_VOICE_MAP = {}
+if not isinstance(ELEVENLABS_VOICE_MAP, dict):
+    ELEVENLABS_VOICE_MAP = {}
 
 
 def list_profiles() -> list[dict[str, Any]]:
@@ -55,11 +62,14 @@ def create_profile(name: str, filename: str, data: bytes) -> dict[str, Any] | No
 
 
 def _elevenlabs_synthesize(text: str, profile_id: str) -> bytes | None:
-    if not ELEVENLABS_API_KEY or not ELEVENLABS_VOICE_ID or profile_id != ELEVENLABS_PROFILE_ID:
+    voice_id = str(ELEVENLABS_VOICE_MAP.get(profile_id) or "")
+    if not voice_id and profile_id == ELEVENLABS_PROFILE_ID:
+        voice_id = ELEVENLABS_VOICE_ID
+    if not ELEVENLABS_API_KEY or not voice_id:
         return None
     try:
         response = httpx.post(
-            f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVENLABS_VOICE_ID}",
+            f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
             params={"output_format": "mp3_44100_128"},
             headers={"xi-api-key": ELEVENLABS_API_KEY, "Content-Type": "application/json"},
             json={
