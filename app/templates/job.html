@@ -162,7 +162,7 @@
         <div><h2>{{ '16:9 Tanıtım videosu' if aspect == '16:9' else '9:16 Shorts / Reels' }}</h2><p>{{ v.provider or 'MoneyPrinterTurbo' }} · {{ aspect }} · {{ (v.duration or 0)|round(1) }} sn{% if v.voice_profile_name or job_voice_name %} · Ses: {{ v.voice_profile_name or job_voice_name }}{% endif %}</p></div>
         <a class="quiet-link" href="/jobs/{{ job.id }}/download/{{ v.file }}" download>MP4 indir ↓</a>
       </div>
-      <video src="/jobs/{{ job.id }}/files/{{ v.file }}" controls playsinline preload="metadata"></video>
+      <video src="/jobs/{{ job.id }}/files/{{ v.file }}{% if v.task_id %}?v={{ v.task_id }}{% endif %}" controls playsinline preload="metadata"></video>
       <p class="fineprint">Seslendirme ve altyazı otomatik üretilmiştir. Veriler bilgi amaçlıdır; resmî imar/tapu belgesi değildir.</p>
     </section>
     {% endif %}

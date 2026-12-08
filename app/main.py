@@ -880,7 +880,9 @@ def asset_urls(job_id: str, result: dict[str, Any] | None) -> list[dict[str, str
     assets = []
     for name, label in labels.items():
         thumb = _thumbnail(job_id, name)
-        item = {"name": name, "label": label, "url": f"/jobs/{job_id}/files/{quote(name)}"}
+        path = DATA_DIR / "jobs" / job_id / "assets" / name
+        version = f"?v={int(path.stat().st_mtime)}" if path.is_file() else ""
+        item = {"name": name, "label": label, "url": f"/jobs/{job_id}/files/{quote(name)}{version}"}
         if thumb:
             item["thumb_url"] = thumb
         assets.append(item)
