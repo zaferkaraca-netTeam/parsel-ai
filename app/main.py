@@ -43,6 +43,7 @@ FULYA_PASSWORD = os.getenv("PARSEL_USER_FULYA_PASSWORD", "")
 EDIZ_USER = "ediz"
 EDIZ_PASSWORD = os.getenv("PARSEL_USER_EDIZ_PASSWORD", "")
 GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
+GOOGLE_SITE_VERIFICATION = os.getenv("PARSEL_GOOGLE_SITE_VERIFICATION", "")
 PUBLIC_URL = os.getenv("PARSEL_PUBLIC_URL", "https://parsel.zk.net.tr").rstrip("/")
 SMTP_HOST = os.getenv("PARSEL_SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("PARSEL_SMTP_PORT", "587") or "587")
@@ -1480,6 +1481,8 @@ async def seo_headers(request: Request, call_next):
     private = path in {"/login", "/register", "/verify-email"} or path.startswith(("/app", "/queries", "/users", "/profile", "/jobs", "/api"))
     if private:
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    if path == "/":
+        response.headers["Link"] = '<https://parsel.zk.net.tr/sitemap.xml>; rel="sitemap"'
     return response
 
 
@@ -1584,6 +1587,7 @@ def landing(request: Request):
             "imar_count": len([item for item in INTEGRATIONS if item.get("category") == "İmar"]),
             "coverage_count": 59,
             "sample": sample_context(),
+            "google_site_verification": GOOGLE_SITE_VERIFICATION,
         },
     )
 
