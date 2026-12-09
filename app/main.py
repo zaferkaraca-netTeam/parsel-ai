@@ -44,6 +44,7 @@ FULYA_PASSWORD = os.getenv("PARSEL_USER_FULYA_PASSWORD", "")
 EDIZ_USER = "ediz"
 EDIZ_PASSWORD = os.getenv("PARSEL_USER_EDIZ_PASSWORD", "")
 GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
+USER_COST_MULTIPLIER = float(os.getenv("PARSEL_USER_COST_MULTIPLIER", "1.85") or "1.85")
 GOOGLE_SITE_VERIFICATION = os.getenv("PARSEL_GOOGLE_SITE_VERIFICATION", "")
 PUBLIC_URL = os.getenv("PARSEL_PUBLIC_URL", "https://parsel.zk.net.tr").rstrip("/")
 SMTP_HOST = os.getenv("PARSEL_SMTP_HOST", "")
@@ -1375,6 +1376,21 @@ def usage_for_job(job_id: str) -> dict[str, Any]:
     return {"cost_usd": float(row["cost_usd"] or 0), "units": float(row["units"] or 0), "requests": int(row["requests"] or 0)}
 
 
+def with_user_price(usage: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
+    result = dict(usage)
+    multiplier = 1.0 if user.get("role") == "admin" else USER_COST_MULTIPLIER
+    result["price_multiplier"] = multiplier
+    base_total = float(result.get("total_usd", result.get("cost_usd", 0)) or 0)
+    result["display_total_usd"] = base_total * multiplier
+    rows = []
+    for row in result.get("rows") or []:
+        item = dict(row)
+        item["display_cost_usd"] = float(item.get("cost_usd") or 0) * multiplier
+        rows.append(item)
+    result["rows"] = rows
+    return result
+
+
 BRAND_DIR = DATA_DIR / "brands"
 BRAND_CLIP_FIELDS = ("opening_1", "opening_2", "closing_1", "closing_2")
 
@@ -1540,7 +1556,7 @@ def profile_page(
             "current_profile": current,
             "assigned_profile_ids": {str(item.get("voice_profile")) for item in list_users() if item.get("voice_profile")},
             "brand": brand_profile(user["username"]),
-            "usage": usage_summary(None if user.get("role") == "admin" else user["username"]),
+            "usage": with_user_price(usage_summary(None if user.get("role") == "admin" else user["username"]), user),
             "saved": saved,
             "error": error,
         },
@@ -2100,6 +2116,8 @@ def job_page(request: Request, job_id: str, user: dict[str, Any] = Depends(requi
     for variant in variants.values():
         if isinstance(variant, dict) and variant.get("status") == "done" and not variant.get("duration") and variant.get("file"):
             variant["duration"] = _probe_seconds(DATA_DIR / "jobs" / job_id / "assets" / variant["file"]) or 0
+        if isinstance(variant, dict):
+            variant["display_cost_usd"] = float(variant.get("cost_usd") or 0) * (1.0 if user.get("role") == "admin" else USER_COST_MULTIPLIER)
     job_voice_name = next(
         (item.get("voice_profile_name") for item in variants.values() if item.get("voice_profile_name")),
         user.get("voice_profile_name"),
@@ -2139,7 +2157,7 @@ def job_page(request: Request, job_id: str, user: dict[str, Any] = Depends(requi
             "brand_ready": brand_profile(job.get("owner") or user["username"]).get("ready"),
             "video_engines": ["brand", "mpt", "elevenlabs", "gemini"],
             "video_engine_labels": {"brand": "Marka şablonu", "mpt": "MoneyPrinter · yerel", "elevenlabs": "Yerel + ElevenLabs", "gemini": "Gemini + ElevenLabs"},
-            "job_usage": usage_for_job(job_id),
+            "job_usage": with_user_price(usage_for_job(job_id), user),
             "area_diff": area_diff,
             "report_html": report_html,
             "current_user": user,

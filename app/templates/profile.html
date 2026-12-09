@@ -105,12 +105,12 @@
       </form>
     </section>
     <section class="panel">
-      <div class="panel-head compact"><h2>API kullanımı</h2><span class="pill">hesaplanan maliyet</span></div>
-      <p class="fineprint">{{ 'Tüm kullanıcılar' if usage.all_users else 'Sizin kullanımınız' }} · {{ usage.requests }} istek · toplam ≈ ${{ '%.4f'|format(usage.total_usd) }}</p>
+      <div class="panel-head compact"><h2>API kullanımı</h2><span class="pill">{{ 'hesaplanan maliyet' if current_user.role == 'admin' else 'kullanım tutarı' }}</span></div>
+      <p class="fineprint">{{ 'Tüm kullanıcılar' if usage.all_users else 'Sizin kullanımınız' }} · {{ usage.requests }} istek · toplam ≈ ${{ '%.4f'|format(usage.display_total_usd) }}</p>
       {% if usage.rows %}
       <div class="mini-list">
         {% for row in usage.rows %}
-        <div><span>{{ row.provider }} · {{ row.unit_name }}</span><strong>{{ row.units|round(0) }} birim · ≈ ${{ '%.4f'|format(row.cost_usd) }} · {{ row.requests }} istek</strong></div>
+        <div><span>{{ row.provider }} · {{ row.unit_name }}</span><strong>{{ row.units|round(0) }} birim · ≈ ${{ '%.4f'|format(row.display_cost_usd) }} · {{ row.requests }} istek</strong></div>
         {% endfor %}
       </div>
       {% else %}

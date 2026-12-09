@@ -11,7 +11,7 @@ def _rate(name: str, default: float) -> float:
 ELEVENLABS_USD_PER_CREDIT = _rate("PARSEL_ELEVENLABS_USD_PER_CREDIT", 0.00022)
 GEMINI_INPUT_USD_PER_1M = _rate("PARSEL_GEMINI_INPUT_USD_PER_1M", 0.30)
 GEMINI_OUTPUT_USD_PER_1M = _rate("PARSEL_GEMINI_OUTPUT_USD_PER_1M", 2.50)
-LOCAL_USD_PER_1M_TOKENS = _rate("PARSEL_LOCAL_USD_PER_1M_TOKENS", 0.0)
+LOCAL_USD_PER_1M_TOKENS = _rate("PARSEL_LOCAL_USD_PER_1M_TOKENS", 0.10)
 
 
 def elevenlabs_usage(text: str, credits: int | None = None) -> dict:
