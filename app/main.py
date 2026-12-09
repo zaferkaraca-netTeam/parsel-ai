@@ -298,6 +298,7 @@ class JobInput(BaseModel):
     parsel: str | None = None
     building_name: str | None = None
     price: str | None = None
+    source: str | None = None
     lat: float | None = None
     lon: float | None = None
 
@@ -2204,6 +2205,45 @@ def job_thumb(job_id: str, filename: str, user: dict[str, Any] = Depends(require
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Dosya bulunamadı.")
     return FileResponse(path)
+
+
+def video_alias_parts(variant: dict[str, Any]) -> tuple[str, str]:
+    aspect = str(variant.get("aspect") or "16:9")
+    engine = str(variant.get("engine") or "mpt").lower()
+    base = "9x16" if aspect == "9:16" else "16x9"
+    suffix = {"mpt": "", "elevenlabs": "-eleven", "gemini": "-gemini", "brand": "-brand"}.get(engine, f"-{engine}")
+    return base + suffix, engine
+
+
+def _find_job_by_public_prefix(short: str) -> dict[str, Any] | None:
+    if not re.fullmatch(r"[a-f0-9]{8,16}", short):
+        return None
+    with conn() as database:
+        rows = database.execute("SELECT id FROM jobs WHERE id LIKE ? LIMIT 2", (short + "%",)).fetchall()
+    if len(rows) != 1:
+        return None
+    return get_job(rows[0]["id"])
+
+
+@app.get("/v/{short}/{filename}")
+def public_video_alias(short: str, filename: str):
+    if not filename.lower().endswith(".mp4") or Path(filename).name != filename:
+        raise HTTPException(status_code=404, detail="Video bulunamadı.")
+    job = _find_job_by_public_prefix(short)
+    if not job:
+        raise HTTPException(status_code=404, detail="Video bulunamadı.")
+    label = filename[:-4]
+    for variant in video_variants(job.get("result")).values():
+        if not isinstance(variant, dict) or not variant.get("file"):
+            continue
+        alias, _ = video_alias_parts(variant)
+        if alias != label:
+            continue
+        path = DATA_DIR / "jobs" / job["id"] / "assets" / str(variant["file"])
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Video bulunamadı.")
+        return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "public, max-age=3600"})
+    raise HTTPException(status_code=404, detail="Video bulunamadı.")
 
 
 @app.get("/p/{job_id}/{filename}")

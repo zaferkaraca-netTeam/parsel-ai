@@ -71,7 +71,7 @@
             <span>{{ item.parcel.il or '—' }} / {{ item.parcel.ilce or '—' }} / {{ item.parcel.mahalle or '—' }}</span>
             {% endif %}
           </a>
-          <div class="query-meta"><span class="status-dot {{ item.status }}"></span><span class="status-badge {{ item.status }}">{{ status_labels.get(item.status, item.status) }}</span></div>
+          <div class="query-meta"><span class="status-dot {{ item.status }}"></span><span class="status-badge {{ item.status }}">{{ status_labels.get(item.status, item.status) }}</span>{% if item.input and item.input.source == 'hermes' %}<span class="pill">Hermes</span>{% endif %}</div>
           <div class="query-owner">{{ item.owner or '—' }}</div>
           <div class="query-date">{{ item.created_at[:16].replace('T', ' ') }}</div>
           {% if current_user.role == 'admin' %}
