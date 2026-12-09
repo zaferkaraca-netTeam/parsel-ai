@@ -141,5 +141,5 @@ def compose(middle: Path, brand: dict[str, Any], data: dict[str, Any], aspect: s
         "width": width,
         "height": height,
         "duration": total,
-        "provider": "Marka şablonu · ElevenLabs + MoneyPrinterTurbo",
+        "provider": "Marka şablonu · Yerel + ElevenLabs",
     }

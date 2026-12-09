@@ -132,5 +132,20 @@ def synthesize_with_usage(text: str, profile_id: str, language: str = "tr", spee
         return None, None
 
 
+def synthesize_local_with_usage(text: str, profile_id: str, language: str = "tr", speed: float = 0.95) -> tuple[bytes | None, None]:
+    if not profile_id or not (text or "").strip():
+        return None, None
+    try:
+        response = httpx.post(
+            f"{BASE_URL}/tts",
+            json={"text": text, "profile_id": profile_id, "language": language, "speed": speed},
+            timeout=1200,
+        )
+        response.raise_for_status()
+        return response.content, None
+    except Exception:
+        return None, None
+
+
 def synthesize(text: str, profile_id: str, language: str = "tr", speed: float = 0.95) -> bytes | None:
     return synthesize_with_usage(text, profile_id, language, speed)[0]

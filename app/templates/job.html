@@ -141,9 +141,12 @@
     {% set variants = video_variants or {} %}
     <section class="panel video-panel" id="video-actions">
       <div class="panel-head">
-        <div><h2>Video üretimi</h2><p>MoneyPrinterTurbo görselleri; ses için ElevenLabs, senaryo için Gemini seçenekleri. Ses profili: <a href="/profile">{{ job_voice_name or 'Varsayılan (Emel)' }}</a></p></div>
+        <div><h2>Video üretimi</h2><p>MoneyPrinter tamamen yerel; ElevenLabs = yerel + ElevenLabs; Gemini = Gemini + ElevenLabs. Ses profili: <a href="/profile">{{ job_voice_name or 'Varsayılan (Emel)' }}</a></p></div>
         <span class="pill">16:9 / 9:16</span>
       </div>
+      {% if job_usage and job_usage.requests %}
+      <p class="fineprint">Bu işin toplam tahmini maliyeti: ≈ ${{ '%.4f'|format(job_usage.cost_usd) }} · {{ job_usage.requests }} kayıt (yerel token + API).</p>
+      {% endif %}
       <div class="video-actions">
         {% for aspect in ['16:9', '9:16'] %}
         <div class="video-action">

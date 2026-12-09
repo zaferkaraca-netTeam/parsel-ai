@@ -4,6 +4,8 @@ from typing import Any
 
 import httpx
 
+from . import costs
+
 
 def _env(name: str, default: str) -> str:
     return os.getenv(name, default).strip()
@@ -182,7 +184,8 @@ def generate(data: dict[str, Any]) -> dict[str, Any]:
             timeout=210,
         )
         response.raise_for_status()
-        content = (response.json().get("message") or {}).get("content") or "{}"
+        payload = response.json()
+        content = (payload.get("message") or {}).get("content") or "{}"
         parsed = json.loads(content)
         result = {
             "summary": str(parsed.get("summary") or fallback["summary"]),
@@ -192,6 +195,11 @@ def generate(data: dict[str, Any]) -> dict[str, Any]:
             "valuation_notes": str(parsed.get("valuation_notes") or fallback["valuation_notes"]),
             "model": model,
             "generated_by": "llm",
+            "usage": costs.local_usage(
+                payload.get("prompt_eval_count") or 0,
+                payload.get("eval_count") or 0,
+                model,
+            ),
         }
         zoning = data.get("zoning") or data.get("keos") or {}
         if zoning.get("status") == "found" and zoning.get("disclaimer") and zoning["disclaimer"] not in result["zoning_notes"]:

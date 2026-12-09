@@ -431,6 +431,10 @@ def init_db() -> None:
             """
         )
         database.execute("CREATE INDEX IF NOT EXISTS idx_usage_owner_created ON usage_events(owner, created_at)")
+        database.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_usage_local_once ON usage_events(job_id) "
+            "WHERE provider = 'Local LLM' AND kind = 'storyboard'"
+        )
         columns = {row["name"] for row in database.execute("PRAGMA table_info(jobs)")}
         if "owner" not in columns:
             database.execute("ALTER TABLE jobs ADD COLUMN owner TEXT")
@@ -1018,10 +1022,10 @@ def _update_video_variant(job_id: str, variant_key: str, update: dict[str, Any])
 
 
 VIDEO_PROVIDERS = {
-    "brand": "Marka şablonu · ElevenLabs + MoneyPrinterTurbo",
-    "mpt": "MoneyPrinterTurbo",
-    "elevenlabs": "MoneyPrinterTurbo + ElevenLabs",
-    "gemini": "Gemini + ElevenLabs + MoneyPrinterTurbo",
+    "brand": "Marka şablonu · Yerel + ElevenLabs",
+    "mpt": "MoneyPrinter — tamamen yerel",
+    "elevenlabs": "Yerel + ElevenLabs",
+    "gemini": "Gemini + ElevenLabs",
 }
 
 
@@ -1045,6 +1049,13 @@ def _video_worker(job_id: str, aspect: str, variant_key: str, voice_profile: str
         )
         for usage in meta.get("usage") or []:
             record_usage(job_id, job.get("owner") or "", usage)
+        local_usage = ((data.get("agent") or {}).get("usage") or {})
+        if local_usage and not data.get("local_usage_recorded"):
+            record_usage(job_id, job.get("owner") or "", local_usage)
+            current = get_job(job_id)
+            current_result = current.get("result") or {}
+            current_result["local_usage_recorded"] = True
+            set_job(job_id, result=current_result)
         if engine == "brand":
             brand = brand_profile(job.get("owner") or "")
             if not brand.get("ready"):
@@ -1280,8 +1291,9 @@ def record_usage(job_id: str, owner: str, usage: dict[str, Any]) -> None:
     units = float(usage.get("units") or 0)
     cost = float(usage.get("cost_usd") or 0)
     with conn() as database:
+        insert = "INSERT OR IGNORE" if provider == "Local LLM" and kind == "storyboard" else "INSERT"
         database.execute(
-            "INSERT INTO usage_events (job_id, owner, provider, kind, units, unit_name, cost_usd, metadata_json, created_at) "
+            f"{insert} INTO usage_events (job_id, owner, provider, kind, units, unit_name, cost_usd, metadata_json, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (job_id, owner, provider, kind, units, str(usage.get("unit_name") or ""), cost,
              json.dumps(usage, ensure_ascii=False, default=str), now()),
@@ -1311,6 +1323,16 @@ def usage_summary(owner: str | None = None) -> dict[str, Any]:
         "requests": int(total["requests"] or 0),
         "all_users": owner is None,
     }
+
+
+def usage_for_job(job_id: str) -> dict[str, Any]:
+    with conn() as database:
+        row = database.execute(
+            "SELECT COALESCE(SUM(cost_usd), 0) AS cost_usd, COALESCE(SUM(units), 0) AS units, "
+            "COUNT(*) AS requests FROM usage_events WHERE job_id = ?",
+            (job_id,),
+        ).fetchone()
+    return {"cost_usd": float(row["cost_usd"] or 0), "units": float(row["units"] or 0), "requests": int(row["requests"] or 0)}
 
 
 BRAND_DIR = DATA_DIR / "brands"
@@ -2061,7 +2083,8 @@ def job_page(request: Request, job_id: str, user: dict[str, Any] = Depends(requi
             "gemini_ready": gemini_script.ready(),
             "brand_ready": brand_profile(job.get("owner") or user["username"]).get("ready"),
             "video_engines": ["brand", "mpt", "elevenlabs", "gemini"],
-            "video_engine_labels": {"brand": "Marka şablonu", "mpt": "MoneyPrinter", "elevenlabs": "ElevenLabs", "gemini": "Gemini + ElevenLabs"},
+            "video_engine_labels": {"brand": "Marka şablonu", "mpt": "MoneyPrinter · yerel", "elevenlabs": "Yerel + ElevenLabs", "gemini": "Gemini + ElevenLabs"},
+            "job_usage": usage_for_job(job_id),
             "area_diff": area_diff,
             "report_html": report_html,
             "current_user": user,

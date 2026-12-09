@@ -263,8 +263,8 @@ def generate(
             profile_audio_path = MPT_AUDIO_DIR / f"{job_id}_{aspect.replace(':', '-')}_{uuid.uuid4().hex}.mp3"
             profile_audio_path.write_bytes(audio)
         elif voice_profile:
-            on_update({"status": "processing", "progress": 6, "message": "Ses profiliyle anlatım üretiliyor"})
-            audio, voice_usage = voice_profiles.synthesize_with_usage(script, voice_profile, "tr", 0.95)
+            on_update({"status": "processing", "progress": 6, "message": "Yerel ses profiliyle anlatım üretiliyor"})
+            audio, voice_usage = voice_profiles.synthesize_local_with_usage(script, voice_profile, "tr", 0.95)
             if not audio:
                 raise RuntimeError("Seçili ses profiliyle anlatım üretilemedi.")
             if voice_usage:
@@ -318,7 +318,7 @@ def generate(
                     "narration": script,
                     "provider": "Marka şablonu · ElevenLabs + MoneyPrinterTurbo" if engine == "brand" else (
                         "Gemini + ElevenLabs + MoneyPrinterTurbo" if engine == "gemini" else (
-                            "MoneyPrinterTurbo + ElevenLabs" if engine == "elevenlabs" else "MoneyPrinterTurbo"
+                            "MoneyPrinterTurbo + ElevenLabs" if engine == "elevenlabs" else "MoneyPrinterTurbo — yerel"
                         )
                     ),
                     "engine": engine,
