@@ -4,6 +4,8 @@ from typing import Any
 
 import httpx
 
+from . import costs
+
 BASE_URL = os.getenv("PARSEL_VOICE_SERVICE_URL", "http://172.18.0.1:8105").rstrip("/")
 ELEVENLABS_API_KEY = os.getenv("PARSEL_ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE_ID = os.getenv("PARSEL_ELEVENLABS_VOICE_ID", "")
@@ -61,12 +63,12 @@ def create_profile(name: str, filename: str, data: bytes) -> dict[str, Any] | No
         return None
 
 
-def _elevenlabs_synthesize(text: str, profile_id: str) -> bytes | None:
+def _elevenlabs_request(text: str, profile_id: str) -> tuple[bytes | None, dict | None]:
     voice_id = str(ELEVENLABS_VOICE_MAP.get(profile_id) or "")
     if not voice_id and profile_id == ELEVENLABS_PROFILE_ID:
         voice_id = ELEVENLABS_VOICE_ID
     if not ELEVENLABS_API_KEY or not voice_id:
-        return None
+        return None, None
     try:
         response = httpx.post(
             f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
@@ -85,27 +87,39 @@ def _elevenlabs_synthesize(text: str, profile_id: str) -> bytes | None:
             timeout=300,
         )
         response.raise_for_status()
-        return response.content or None
+        credits = None
+        try:
+            credits = int(response.headers.get("character-cost") or 0)
+        except (TypeError, ValueError):
+            credits = None
+        return (response.content or None), costs.elevenlabs_usage(text, credits)
     except Exception:
-        return None
+        return None, None
 
+
+def _elevenlabs_synthesize(text: str, profile_id: str) -> bytes | None:
+    return _elevenlabs_request(text, profile_id)[0]
 
 def elevenlabs_ready() -> bool:
     return bool(ELEVENLABS_API_KEY and (ELEVENLABS_VOICE_ID or ELEVENLABS_VOICE_MAP.get(ELEVENLABS_PROFILE_ID)))
 
 
-def synthesize_elevenlabs(text: str, profile_id: str | None = None) -> bytes | None:
+def synthesize_elevenlabs_with_usage(text: str, profile_id: str | None = None) -> tuple[bytes | None, dict | None]:
     if not (text or "").strip():
-        return None
-    return _elevenlabs_synthesize(text, profile_id or ELEVENLABS_PROFILE_ID)
+        return None, None
+    return _elevenlabs_request(text, profile_id or ELEVENLABS_PROFILE_ID)
 
 
-def synthesize(text: str, profile_id: str, language: str = "tr", speed: float = 0.95) -> bytes | None:
+def synthesize_elevenlabs(text: str, profile_id: str | None = None) -> bytes | None:
+    return synthesize_elevenlabs_with_usage(text, profile_id)[0]
+
+
+def synthesize_with_usage(text: str, profile_id: str, language: str = "tr", speed: float = 0.95) -> tuple[bytes | None, dict | None]:
     if not profile_id or not (text or "").strip():
-        return None
-    eleven = _elevenlabs_synthesize(text, profile_id)
-    if eleven:
-        return eleven
+        return None, None
+    audio, usage = _elevenlabs_request(text, profile_id)
+    if audio:
+        return audio, usage
     try:
         response = httpx.post(
             f"{BASE_URL}/tts",
@@ -113,6 +127,10 @@ def synthesize(text: str, profile_id: str, language: str = "tr", speed: float = 
             timeout=1200,
         )
         response.raise_for_status()
-        return response.content
+        return response.content, None
     except Exception:
-        return None
+        return None, None
+
+
+def synthesize(text: str, profile_id: str, language: str = "tr", speed: float = 0.95) -> bytes | None:
+    return synthesize_with_usage(text, profile_id, language, speed)[0]

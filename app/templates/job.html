@@ -164,7 +164,7 @@
     {% if v.status == 'done' and v.file %}
     <section class="panel video-panel">
       <div class="panel-head">
-        <div><h2>{{ v.provider or 'Video' }} · {{ v.aspect }}</h2><p>{{ v.aspect }} · {{ (v.duration or 0)|round(1) }} sn{% if v.voice_profile_name %} · Ses: {{ v.voice_profile_name }}{% endif %}</p></div>
+        <div><h2>{{ v.provider or 'Video' }} · {{ v.aspect }}</h2><p>{{ v.aspect }} · {{ (v.duration or 0)|round(1) }} sn{% if v.voice_profile_name %} · Ses: {{ v.voice_profile_name }}{% endif %}{% if v.cost_usd %} · ≈ ${{ '%.4f'|format(v.cost_usd) }}{% endif %}</p></div>
         <a class="quiet-link" href="/jobs/{{ job.id }}/download/{{ v.file }}" download>MP4 indir ↓</a>
       </div>
       <video src="/jobs/{{ job.id }}/files/{{ v.file }}{% if v.task_id %}?v={{ v.task_id }}{% endif %}" controls playsinline preload="metadata"></video>

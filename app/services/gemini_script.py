@@ -4,6 +4,8 @@ from typing import Any
 
 import httpx
 
+from . import costs
+
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "").strip()
 MODEL = os.getenv("PARSEL_GEMINI_MODEL", "gemini-2.5-flash").strip()
 
@@ -35,9 +37,9 @@ def _facts(data: dict[str, Any], narration: str) -> str:
     return json.dumps(facts, ensure_ascii=False, default=str)
 
 
-def generate(data: dict[str, Any], narration: str) -> str | None:
+def generate_with_usage(data: dict[str, Any], narration: str) -> tuple[str | None, dict | None]:
     if not ready():
-        return None
+        return None, None
     prompt = (
         "Aşağıdaki parsel bilgilerini kullanarak Türkçe, akıcı ve kısa bir tanıtım "
         "anlatımı yaz. Yalnızca verilen bilgileri kullan; yeni imar, fiyat, kat veya "
@@ -65,6 +67,15 @@ def generate(data: dict[str, Any], narration: str) -> str | None:
             for part in (payload.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
         ).strip()
         text = text.strip("` \n\"'")
-        return text or None
+        usage_meta = payload.get("usageMetadata") or {}
+        usage = costs.gemini_usage(
+            usage_meta.get("promptTokenCount") or 0,
+            usage_meta.get("candidatesTokenCount") or 0,
+        )
+        return (text or None), usage
     except Exception:
-        return None
+        return None, None
+
+
+def generate(data: dict[str, Any], narration: str) -> str | None:
+    return generate_with_usage(data, narration)[0]

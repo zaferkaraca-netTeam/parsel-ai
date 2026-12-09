@@ -240,28 +240,35 @@ def generate(
             on_update({"status": "processing", "progress": 4, "message": "Görseller yükleniyor"})
             uploaded.append(_upload(path, f"{job_id}_{aspect.replace(':', '-')}_{index}_{path.name}"))
         script = brand_narration(data) if engine == "brand" else narration(data)
+        usage_events: list[dict[str, Any]] = []
         if engine == "gemini":
             on_update({"status": "processing", "progress": 5, "message": "Gemini anlatımı hazırlanıyor"})
-            generated = gemini_script.generate(data, script)
+            generated, text_usage = gemini_script.generate_with_usage(data, script)
             if not generated:
                 raise RuntimeError("Gemini anlatımı üretilemedi; GOOGLE_API_KEY ve model erişimini kontrol edin.")
             script = generated
+            if text_usage:
+                usage_events.append(text_usage)
         profile_audio_path = None
         if engine in {"elevenlabs", "gemini", "brand"}:
             if not voice_profiles.elevenlabs_ready():
                 raise RuntimeError("ElevenLabs API anahtarı veya varsayılan sesi tanımlı değil.")
             on_update({"status": "processing", "progress": 6, "message": "ElevenLabs sesi üretiliyor"})
-            audio = voice_profiles.synthesize_elevenlabs(script)
+            audio, voice_usage = voice_profiles.synthesize_elevenlabs_with_usage(script)
             if not audio:
                 raise RuntimeError("ElevenLabs sesi üretilemedi.")
+            if voice_usage:
+                usage_events.append(voice_usage)
             MPT_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
             profile_audio_path = MPT_AUDIO_DIR / f"{job_id}_{aspect.replace(':', '-')}_{uuid.uuid4().hex}.mp3"
             profile_audio_path.write_bytes(audio)
         elif voice_profile:
             on_update({"status": "processing", "progress": 6, "message": "Ses profiliyle anlatım üretiliyor"})
-            audio = voice_profiles.synthesize(script, voice_profile, "tr", 0.95)
+            audio, voice_usage = voice_profiles.synthesize_with_usage(script, voice_profile, "tr", 0.95)
             if not audio:
                 raise RuntimeError("Seçili ses profiliyle anlatım üretilemedi.")
+            if voice_usage:
+                usage_events.append(voice_usage)
             MPT_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
             profile_audio_path = MPT_AUDIO_DIR / f"{job_id}_{aspect.replace(':', '-')}_{uuid.uuid4().hex}.wav"
             profile_audio_path.write_bytes(audio)
@@ -315,6 +322,8 @@ def generate(
                         )
                     ),
                     "engine": engine,
+                    "usage": usage_events,
+                    "cost_usd": round(sum(float(item.get("cost_usd") or 0) for item in usage_events), 6),
                     "voice_profile": voice_profile if engine == "mpt" else None,
                     "voice_profile_name": (voice_profile_name if engine == "mpt" else "ElevenLabs"),
                 }

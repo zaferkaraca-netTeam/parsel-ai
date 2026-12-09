@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261206l">
+<link rel="stylesheet" href="/static/style.css?v=20261209b">
   {% include "partials/analytics_head.html" %}
 </head>
 <body>
@@ -66,6 +66,21 @@
     <section class="panel" id="marka">
       <div class="panel-head compact"><h2>Marka profili</h2><span class="pill">{{ 'hazır' if brand.ready else 'eksik' }}</span></div>
       <p class="fineprint">Müşteri açılış/kapanış klipleri, logo ve WhatsApp numarası video şablonunda kullanılır. Her sahneyi iki kez çekip yükleyin; 7–10 saniye, dikey, temiz ses ve sade arka plan önerilir.</p>
+      <div class="brand-guide">
+        <strong>Klip nasıl yüklenir?</strong>
+        <ul>
+          <li>Telefonu <b>dikey</b> tut; kamera göz hizasında, kadraj göğüsten yukarı olsun.</li>
+          <li>Her cümleyi <b>iki kez</b> oku. Aynı cümleyi 1. ve 2. klibe ayrı ayrı yükle.</li>
+          <li>Her okumanın başında ve sonunda <b>2 saniye sessiz bekle</b>; arka plan sade ve ses net olsun.</li>
+          <li>Ham kayıt yükle; kesme, filtre veya müzik ekleme. Uygulama klibi kendisi kırpar.</li>
+          <li>Logo için şeffaf zeminli <b>PNG</b> tercih et; en az 512 piksel genişlik yeterli.</li>
+        </ul>
+        <div class="brand-scripts">
+          <div><b>Açılış cümlesi</b><span>“Gelin, bu parselin konumuna ve detaylarına birlikte bakalım.”</span></div>
+          <div><b>Kapanış cümlesi</b><span>“Konum ve detaylar için bize WhatsApp’tan ulaşabilirsiniz.”</span></div>
+        </div>
+        <small>Yer adı, metrekare ve fiyat söyleme; bu bilgiler her parsel için videonun orta bölümünde otomatik eklenir.</small>
+      </div>
       {% if brand.opening or brand.closing %}
       <div class="profile-card-row">
         <div class="profile-card-head"><strong>Yüklü marka dosyaları</strong><small>açılış / kapanış / logo</small></div>
@@ -78,15 +93,29 @@
       {% endif %}
       <form method="post" action="/profile/brand" enctype="multipart/form-data" class="profile-form">
         <div class="form-grid">
-          <label>Açılış klibi 1<input name="opening_1" type="file" accept="video/*"></label>
-          <label>Açılış klibi 2<input name="opening_2" type="file" accept="video/*"></label>
-          <label>Kapanış klibi 1<input name="closing_1" type="file" accept="video/*"></label>
-          <label>Kapanış klibi 2<input name="closing_2" type="file" accept="video/*"></label>
-          <label>Logo<input name="logo" type="file" accept="image/*"></label>
-          <label>WhatsApp numarası<input name="whatsapp" value="{{ brand.whatsapp or '' }}" maxlength="40" placeholder="+90 5xx xxx xx xx"></label>
+          <label>Açılış klibi 1 <small>1. okuma · açılış cümlesi</small><input name="opening_1" type="file" accept="video/*"><small>Dikey, sesli, 7–10 sn. Dosya seçilmezse mevcut klip korunur.</small></label>
+          <label>Açılış klibi 2 <small>2. okuma · aynı cümle</small><input name="opening_2" type="file" accept="video/*"><small>Yedek okuma. İkisinden biri yüklüyse açılış tamamdır.</small></label>
+          <label>Kapanış klibi 1 <small>1. okuma · kapanış cümlesi</small><input name="closing_1" type="file" accept="video/*"><small>Dikey, sesli, 7–10 sn. WhatsApp cümlesini söyle.</small></label>
+          <label>Kapanış klibi 2 <small>2. okuma · aynı cümle</small><input name="closing_2" type="file" accept="video/*"><small>Yedek okuma. Boş bırakırsan mevcut klip kullanılır.</small></label>
+          <label>Logo <small>marka işareti</small><input name="logo" type="file" accept="image/png,image/jpeg,image/svg+xml"><small>Şeffaf PNG önerilir. Video alt bandında otomatik gösterilir.</small></label>
+          <label>WhatsApp numarası <small>kapanış bandı</small><input name="whatsapp" value="{{ brand.whatsapp or '' }}" maxlength="40" placeholder="+90 5xx xxx xx xx"><small>Ülke koduyla yaz: +90 5xx xxx xx xx.</small></label>
         </div>
         <button class="primary" type="submit">Marka profilini kaydet <span>→</span></button>
       </form>
+    </section>
+    <section class="panel">
+      <div class="panel-head compact"><h2>API kullanımı</h2><span class="pill">tahmini maliyet</span></div>
+      <p class="fineprint">{{ 'Tüm kullanıcılar' if usage.all_users else 'Sizin kullanımınız' }} · {{ usage.requests }} istek · toplam ≈ ${{ '%.4f'|format(usage.total_usd) }}</p>
+      {% if usage.rows %}
+      <div class="mini-list">
+        {% for row in usage.rows %}
+        <div><span>{{ row.provider }} · {{ row.unit_name }}</span><strong>{{ row.units|round(0) }} birim · ≈ ${{ '%.4f'|format(row.cost_usd) }} · {{ row.requests }} istek</strong></div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="fineprint">Henüz ücretli API kullanımı kaydı yok.</p>
+      {% endif %}
+      <p class="fineprint">Tutarlar tahminidir; ElevenLabs plan birim ücreti ve Gemini token fiyatları ortam değişkenleriyle güncellenir.</p>
     </section>
     <section class="panel">
       <div class="panel-head compact"><h2>Tüm profiller</h2><span class="pill">{{ profiles|length }} profil</span></div>

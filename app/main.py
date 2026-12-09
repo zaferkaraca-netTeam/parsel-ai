@@ -414,6 +414,23 @@ def init_db() -> None:
             )
             """
         )
+        database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS usage_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT,
+                owner TEXT,
+                provider TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                units REAL NOT NULL DEFAULT 0,
+                unit_name TEXT NOT NULL DEFAULT '',
+                cost_usd REAL NOT NULL DEFAULT 0,
+                metadata_json TEXT,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        database.execute("CREATE INDEX IF NOT EXISTS idx_usage_owner_created ON usage_events(owner, created_at)")
         columns = {row["name"] for row in database.execute("PRAGMA table_info(jobs)")}
         if "owner" not in columns:
             database.execute("ALTER TABLE jobs ADD COLUMN owner TEXT")
@@ -1026,6 +1043,8 @@ def _video_worker(job_id: str, aspect: str, variant_key: str, voice_profile: str
             voice_profile_name=voice_profile_name,
             engine=engine,
         )
+        for usage in meta.get("usage") or []:
+            record_usage(job_id, job.get("owner") or "", usage)
         if engine == "brand":
             brand = brand_profile(job.get("owner") or "")
             if not brand.get("ready"):
@@ -1255,6 +1274,45 @@ def logout(request: Request):
     return response
 
 
+def record_usage(job_id: str, owner: str, usage: dict[str, Any]) -> None:
+    provider = str(usage.get("provider") or "unknown")
+    kind = str(usage.get("kind") or "unknown")
+    units = float(usage.get("units") or 0)
+    cost = float(usage.get("cost_usd") or 0)
+    with conn() as database:
+        database.execute(
+            "INSERT INTO usage_events (job_id, owner, provider, kind, units, unit_name, cost_usd, metadata_json, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, owner, provider, kind, units, str(usage.get("unit_name") or ""), cost,
+             json.dumps(usage, ensure_ascii=False, default=str), now()),
+        )
+
+
+def usage_summary(owner: str | None = None) -> dict[str, Any]:
+    clauses = []
+    values: list[Any] = []
+    if owner:
+        clauses.append("owner = ?")
+        values.append(owner)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with conn() as database:
+        rows = database.execute(
+            "SELECT provider, unit_name, SUM(units) AS units, SUM(cost_usd) AS cost_usd, COUNT(*) AS requests "
+            f"FROM usage_events{where} GROUP BY provider, unit_name ORDER BY cost_usd DESC",
+            values,
+        ).fetchall()
+        total = database.execute(
+            f"SELECT COALESCE(SUM(cost_usd), 0) AS cost_usd, COUNT(*) AS requests FROM usage_events{where}",
+            values,
+        ).fetchone()
+    return {
+        "rows": [dict(row) for row in rows],
+        "total_usd": float(total["cost_usd"] or 0),
+        "requests": int(total["requests"] or 0),
+        "all_users": owner is None,
+    }
+
+
 BRAND_DIR = DATA_DIR / "brands"
 BRAND_CLIP_FIELDS = ("opening_1", "opening_2", "closing_1", "closing_2")
 
@@ -1405,6 +1463,7 @@ def profile_page(
             "current_profile": current,
             "assigned_profile_ids": {str(item.get("voice_profile")) for item in list_users() if item.get("voice_profile")},
             "brand": brand_profile(user["username"]),
+            "usage": usage_summary(None if user.get("role") == "admin" else user["username"]),
             "saved": saved,
             "error": error,
         },
