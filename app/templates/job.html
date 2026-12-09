@@ -30,7 +30,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261209a">
+<link rel="stylesheet" href="/static/style.css?v=20261209d">
   {% include "partials/analytics_head.html" %}
 </head>
 <body>
@@ -275,5 +275,6 @@
   {% if result %}
   <script src="https://maps.googleapis.com/maps/api/js?key={{ google_key }}&language=tr&region=TR&callback=initParcelMap" async defer></script>
   {% endif %}
+  {% include "partials/whatsapp_support.html" %}
 </body>
 </html>

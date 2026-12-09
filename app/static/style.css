@@ -246,6 +246,11 @@ select:disabled { opacity: .55; }
 .capabilities article > span { color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .12em; }
 .capabilities h3 { margin: 11px 0 7px; font-size: 14px; }
 .capabilities p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.whatsapp-support { position: fixed; right: 18px; bottom: 18px; z-index: 80; display: inline-flex; align-items: center; gap: 8px; padding: 12px 16px; border-radius: 999px; background: #25d366; color: #052e16; font-size: 12px; font-weight: 800; text-decoration: none; box-shadow: 0 12px 30px rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.35); }
+.whatsapp-support:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.whatsapp-dot { width: 8px; height: 8px; border-radius: 50%; background: #052e16; box-shadow: 0 0 0 4px rgba(5,46,22,.12); }
+@media (max-width: 620px) { .whatsapp-support { right: 12px; bottom: 12px; padding: 11px 14px; } }
+
 .footer {
   position: relative;
   z-index: 1;
