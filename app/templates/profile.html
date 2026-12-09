@@ -105,18 +105,18 @@
       </form>
     </section>
     <section class="panel">
-      <div class="panel-head compact"><h2>API kullanımı</h2><span class="pill">{% if current_user.role == 'admin' %}hesaplanan maliyet{% else %}kullanım{% endif %}</span></div>
-      <p class="fineprint">{{ 'Tüm kullanıcılar' if usage.all_users else 'Sizin kullanımınız' }} · {{ usage.requests }} istek{% if current_user.role == 'admin' %} · toplam ≈ ${{ '%.4f'|format(usage.total_usd) }}{% endif %}</p>
+      <div class="panel-head compact"><h2>API kullanımı</h2><span class="pill">hesaplanan maliyet</span></div>
+      <p class="fineprint">{{ 'Tüm kullanıcılar' if usage.all_users else 'Sizin kullanımınız' }} · {{ usage.requests }} istek · toplam ≈ ${{ '%.4f'|format(usage.total_usd) }}</p>
       {% if usage.rows %}
       <div class="mini-list">
         {% for row in usage.rows %}
-        <div><span>{{ row.provider }} · {{ row.unit_name }}</span><strong>{{ row.units|round(0) }} birim{% if current_user.role == 'admin' %} · ≈ ${{ '%.4f'|format(row.cost_usd) }}{% endif %} · {{ row.requests }} istek</strong></div>
+        <div><span>{{ row.provider }} · {{ row.unit_name }}</span><strong>{{ row.units|round(0) }} birim · ≈ ${{ '%.4f'|format(row.cost_usd) }} · {{ row.requests }} istek</strong></div>
         {% endfor %}
       </div>
       {% else %}
       <p class="fineprint">Henüz ücretli API kullanımı kaydı yok.</p>
       {% endif %}
-      <p class="fineprint">{% if current_user.role == 'admin' %}Tutarlar tahminidir; yerel LLM tokenları ayrı sayılır. ElevenLabs plan birim ücreti ve Gemini token fiyatları ortam değişkenleriyle güncellenir.{% else %}Kendi kullanım birimlerinizi görüyorsunuz. Gerçek maliyet yalnızca yöneticide görünür.{% endif %}</p>
+      <p class="fineprint">Tutarlar tahminidir; yerel LLM tokenları ayrı sayılır. ElevenLabs plan birim ücreti ve Gemini token fiyatları ortam değişkenleriyle güncellenir.</p>
     </section>
     <section class="panel">
       <div class="panel-head compact"><h2>Tüm profiller</h2><span class="pill">{{ profiles|length }} profil</span></div>
