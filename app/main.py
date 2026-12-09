@@ -29,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from .services import brand_video, gemini_script, mpt_video, pipeline, render, tkgm, voice_profiles
+from .services import brand_video, fx, gemini_script, mpt_video, pipeline, render, tkgm, voice_profiles
 from .tr_text import tr_title
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -257,8 +257,17 @@ logger = logging.getLogger("parsel-ai")
 
 app = FastAPI(title="Parsel AI", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+def format_tl(value: Any) -> str:
+    try:
+        text = f"{float(value):,.2f}"
+        return "₺" + text.replace(",", "X").replace(".", ",").replace("X", ".")
+    except (TypeError, ValueError):
+        return "—"
+
+
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.filters["tr_title"] = tr_title
+templates.env.globals["format_tl"] = format_tl
 templates.env.globals["status_label"] = lambda value: STATUS_LABELS.get(str(value), str(value or "—"))
 templates.env.filters["urlencode"] = quote
 security = HTTPBasic(auto_error=False)
@@ -1471,6 +1480,7 @@ def usage_page(request: Request, user: dict[str, Any] = Depends(require_admin)):
             "users_usage": entries,
             "total_requests": sum(item["requests"] for item in entries),
             "total_cost": sum(item["cost_usd"] for item in entries),
+            "usd_try": fx.usd_try_selling(),
         },
     )
 
@@ -1557,6 +1567,7 @@ def profile_page(
             "assigned_profile_ids": {str(item.get("voice_profile")) for item in list_users() if item.get("voice_profile")},
             "brand": brand_profile(user["username"]),
             "usage": with_user_price(usage_summary(None if user.get("role") == "admin" else user["username"]), user),
+            "usd_try": fx.usd_try_selling(),
             "saved": saved,
             "error": error,
         },
@@ -2158,6 +2169,7 @@ def job_page(request: Request, job_id: str, user: dict[str, Any] = Depends(requi
             "video_engines": ["brand", "mpt", "elevenlabs", "gemini"],
             "video_engine_labels": {"brand": "Marka şablonu", "mpt": "MoneyPrinter · yerel", "elevenlabs": "Yerel + ElevenLabs", "gemini": "Gemini + ElevenLabs"},
             "job_usage": with_user_price(usage_for_job(job_id), user),
+            "usd_try": fx.usd_try_selling(),
             "area_diff": area_diff,
             "report_html": report_html,
             "current_user": user,

@@ -40,10 +40,10 @@
       <div class="usage-row">
         <div class="usage-user"><strong>{{ item.display_name }}</strong><small>@{{ item.username }} · {{ item.role }}</small></div>
         <div>{{ item.requests }}</div>
-        <div><b>≈ ${{ '%.4f'|format(item.cost_usd) }}</b></div>
+        <div><b>≈ {{ format_tl(item.cost_usd * usd_try) }}</b></div>
         <div class="usage-providers">
           {% for row in item.providers %}
-          <span>{{ row.provider }}: {{ row.units|round(0) }} {{ row.unit_name }} · ${{ '%.4f'|format(row.cost_usd) }} · {{ row.requests }} istek</span>
+          <span>{{ row.provider }}: {{ row.units|round(0) }} {{ row.unit_name }} · {{ format_tl(row.cost_usd * usd_try) }} · {{ row.requests }} istek</span>
           {% else %}
           <span>—</span>
           {% endfor %}
