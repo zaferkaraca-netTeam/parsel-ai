@@ -2206,6 +2206,26 @@ def job_thumb(job_id: str, filename: str, user: dict[str, Any] = Depends(require
     return FileResponse(path)
 
 
+@app.get("/p/{job_id}/{filename}")
+def public_video_file(job_id: str, filename: str):
+    if Path(filename).name != filename or not filename.lower().endswith(".mp4"):
+        raise HTTPException(status_code=400, detail="Geçersiz dosya.")
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="İş bulunamadı.")
+    allowed = {
+        str(variant.get("file"))
+        for variant in video_variants(job.get("result")).values()
+        if isinstance(variant, dict) and variant.get("file")
+    }
+    if filename not in allowed:
+        raise HTTPException(status_code=404, detail="Video bulunamadı.")
+    path = DATA_DIR / "jobs" / job_id / "assets" / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Video bulunamadı.")
+    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.get("/jobs/{job_id}/files/{filename}")
 def job_file(job_id: str, filename: str, download: bool = False, user: dict[str, Any] = Depends(require_auth)):
     if Path(filename).name != filename:
