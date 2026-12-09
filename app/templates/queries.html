@@ -20,7 +20,7 @@
       <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
       <a class="quiet-link" href="/app">Yeni sorgu</a>
       <a class="quiet-link" href="/profile">Profil</a>
-      {% if current_user.role == 'admin' %}<a class="quiet-link" href="/users">Kullanıcılar</a>{% endif %}
+      {% if current_user.role == 'admin' %}<a class="quiet-link" href="/users">Kullanıcılar</a> <a class="quiet-link" href="/usage">Kullanım</a>{% endif %}
       <form method="post" action="/logout" class="inline-form"><button class="quiet-link" type="submit">Çıkış</button></form>
     </div>
   </header>

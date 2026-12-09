@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261209b">
+<link rel="stylesheet" href="/static/style.css?v=20261209c">
   {% include "partials/analytics_head.html" %}
 </head>
 <body>
@@ -19,7 +19,7 @@
     <div class="topbar-meta">
       <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
       <a class="quiet-link" href="/queries">Sorgular</a>
-      {% if current_user.role == 'admin' %}<a class="quiet-link" href="/users">Kullanıcılar</a>{% endif %}
+      {% if current_user.role == 'admin' %}<a class="quiet-link" href="/users">Kullanıcılar</a> <a class="quiet-link" href="/usage">Kullanım</a>{% endif %}
       <form method="post" action="/logout" class="inline-form"><button class="quiet-link" type="submit">Çıkış</button></form>
     </div>
   </header>
@@ -105,18 +105,18 @@
       </form>
     </section>
     <section class="panel">
-      <div class="panel-head compact"><h2>API kullanımı</h2><span class="pill">tahmini maliyet</span></div>
-      <p class="fineprint">{{ 'Tüm kullanıcılar' if usage.all_users else 'Sizin kullanımınız' }} · {{ usage.requests }} istek · toplam ≈ ${{ '%.4f'|format(usage.total_usd) }}</p>
+      <div class="panel-head compact"><h2>API kullanımı</h2><span class="pill">{% if current_user.role == 'admin' %}hesaplanan maliyet{% else %}kullanım{% endif %}</span></div>
+      <p class="fineprint">{{ 'Tüm kullanıcılar' if usage.all_users else 'Sizin kullanımınız' }} · {{ usage.requests }} istek{% if current_user.role == 'admin' %} · toplam ≈ ${{ '%.4f'|format(usage.total_usd) }}{% endif %}</p>
       {% if usage.rows %}
       <div class="mini-list">
         {% for row in usage.rows %}
-        <div><span>{{ row.provider }} · {{ row.unit_name }}</span><strong>{{ row.units|round(0) }} birim · ≈ ${{ '%.4f'|format(row.cost_usd) }} · {{ row.requests }} istek</strong></div>
+        <div><span>{{ row.provider }} · {{ row.unit_name }}</span><strong>{{ row.units|round(0) }} birim{% if current_user.role == 'admin' %} · ≈ ${{ '%.4f'|format(row.cost_usd) }}{% endif %} · {{ row.requests }} istek</strong></div>
         {% endfor %}
       </div>
       {% else %}
       <p class="fineprint">Henüz ücretli API kullanımı kaydı yok.</p>
       {% endif %}
-      <p class="fineprint">Tutarlar tahminidir; yerel LLM tokenları ayrı sayılır. ElevenLabs plan birim ücreti ve Gemini token fiyatları ortam değişkenleriyle güncellenir.</p>
+      <p class="fineprint">{% if current_user.role == 'admin' %}Tutarlar tahminidir; yerel LLM tokenları ayrı sayılır. ElevenLabs plan birim ücreti ve Gemini token fiyatları ortam değişkenleriyle güncellenir.{% else %}Kendi kullanım birimlerinizi görüyorsunuz. Gerçek maliyet yalnızca yöneticide görünür.{% endif %}</p>
     </section>
     <section class="panel">
       <div class="panel-head compact"><h2>Tüm profiller</h2><span class="pill">{{ profiles|length }} profil</span></div>

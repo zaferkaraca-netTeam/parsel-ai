@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kullanım · Parsel AI</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="manifest" href="/static/site.webmanifest">
+  <meta name="theme-color" content="#0a1322">
+  <link rel="stylesheet" href="/static/style.css?v=20261209c">
+  {% include "partials/analytics_head.html" %}
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta">
+      <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
+      <a class="quiet-link" href="/queries">Sorgular</a>
+      <a class="quiet-link" href="/users">Kullanıcılar</a>
+      <a class="quiet-link" href="/profile">Profil</a>
+      <form method="post" action="/logout" class="inline-form"><button class="quiet-link" type="submit">Çıkış</button></form>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="job-head">
+      <div><div class="eyebrow">ADMIN · MALİYET</div><h1>Kullanım ve maliyet</h1><p>Kullanıcı bazında gerçek API ve yerel token tüketimi. Yalnızca admin görür.</p></div>
+      <a class="quiet-link" href="/users">Kullanıcılara dön</a>
+    </section>
+    <section class="panel">
+      <div class="panel-head compact"><h2>Toplam</h2><span class="pill">admin</span></div>
+      <p class="fineprint">{{ total_requests }} kayıt · hesaplanan maliyet ≈ ${{ '%.4f'|format(total_cost) }}</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head compact"><h2>Kullanıcılar</h2><span class="pill">{{ users_usage|length }} kullanıcı</span></div>
+      <div class="usage-head"><span>Kullanıcı</span><span>İstek</span><span>Maliyet</span><span>Sağlayıcılar</span></div>
+      {% for item in users_usage %}
+      <div class="usage-row">
+        <div class="usage-user"><strong>{{ item.display_name }}</strong><small>@{{ item.username }} · {{ item.role }}</small></div>
+        <div>{{ item.requests }}</div>
+        <div><b>≈ ${{ '%.4f'|format(item.cost_usd) }}</b></div>
+        <div class="usage-providers">
+          {% for row in item.providers %}
+          <span>{{ row.provider }}: {{ row.units|round(0) }} {{ row.unit_name }} · ${{ '%.4f'|format(row.cost_usd) }} · {{ row.requests }} istek</span>
+          {% else %}
+          <span>—</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% else %}
+      <p class="fineprint">Henüz kullanım kaydı yok.</p>
+      {% endfor %}
+    </section>
+  </main>
+  <footer class="footer"><span>Parsel AI</span><span>Maliyetler sağlayıcı kullanım birimlerinden hesaplanır.</span></footer>
+</body>
+</html>

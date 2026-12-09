@@ -1325,6 +1325,46 @@ def usage_summary(owner: str | None = None) -> dict[str, Any]:
     }
 
 
+def usage_by_user() -> list[dict[str, Any]]:
+    with conn() as database:
+        rows = database.execute(
+            "SELECT owner, provider, unit_name, SUM(units) AS units, SUM(cost_usd) AS cost_usd, COUNT(*) AS requests "
+            "FROM usage_events GROUP BY owner, provider, unit_name ORDER BY owner, cost_usd DESC"
+        ).fetchall()
+    users = {item["username"]: item for item in list_users()}
+    grouped: dict[str, dict[str, Any]] = {
+        username: {
+            "username": username,
+            "display_name": item.get("display_name") or username,
+            "role": item.get("role") or "user",
+            "requests": 0,
+            "cost_usd": 0.0,
+            "providers": [],
+        }
+        for username, item in users.items()
+    }
+    for row in rows:
+        owner = str(row["owner"] or "bilinmeyen")
+        entry = grouped.setdefault(owner, {
+            "username": owner,
+            "display_name": users.get(owner, {}).get("display_name") or owner,
+            "role": users.get(owner, {}).get("role") or "user",
+            "requests": 0,
+            "cost_usd": 0.0,
+            "providers": [],
+        })
+        entry["requests"] += int(row["requests"] or 0)
+        entry["cost_usd"] += float(row["cost_usd"] or 0)
+        entry["providers"].append({
+            "provider": row["provider"],
+            "unit_name": row["unit_name"],
+            "units": float(row["units"] or 0),
+            "cost_usd": float(row["cost_usd"] or 0),
+            "requests": int(row["requests"] or 0),
+        })
+    return sorted(grouped.values(), key=lambda item: (-item["cost_usd"], item["username"]))
+
+
 def usage_for_job(job_id: str) -> dict[str, Any]:
     with conn() as database:
         row = database.execute(
@@ -1402,6 +1442,21 @@ def _video_has_audio(path: Path) -> bool:
         return "audio" in (result.stdout or "").lower()
     except Exception:
         return False
+
+
+@app.get("/usage", response_class=HTMLResponse)
+def usage_page(request: Request, user: dict[str, Any] = Depends(require_admin)):
+    entries = usage_by_user()
+    return templates.TemplateResponse(
+        request,
+        "usage.html",
+        {
+            "current_user": user,
+            "users_usage": entries,
+            "total_requests": sum(item["requests"] for item in entries),
+            "total_cost": sum(item["cost_usd"] for item in entries),
+        },
+    )
 
 
 @app.get("/profile/brand/file/{field}")
