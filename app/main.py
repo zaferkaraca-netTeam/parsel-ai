@@ -1547,9 +1547,9 @@ def profile_preview(profile_id: str, _: dict[str, Any] = Depends(require_auth)):
     selected = next((item for item in voice_profile_list() if item["id"] == profile_id), None)
     if not selected:
         raise HTTPException(status_code=404, detail="Profil bulunamadı.")
-    audio = voice_profiles.synthesize("Merhaba, bu ses profili önizlemesidir.", profile_id)
+    audio, _ = voice_profiles.synthesize_local_with_usage("Merhaba, bu ses profili önizlemesidir.", profile_id)
     if not audio:
-        raise HTTPException(status_code=502, detail="Önizleme oluşturulamadı.")
+        raise HTTPException(status_code=502, detail="Yerel ses önizlemesi oluşturulamadı; ElevenLabs çağrısı yapılmadı.")
     return Response(content=audio, media_type="audio/wav")
 
 

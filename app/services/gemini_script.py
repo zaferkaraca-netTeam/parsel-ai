@@ -27,6 +27,7 @@ def _facts(data: dict[str, Any], narration: str) -> str:
         "parsel": parcel.get("parsel"),
         "alan_m2": parcel.get("alan") or geometry.get("area_m2"),
         "bina": data.get("building_name"),
+        "fiyat": data.get("price"),
         "plan_fonksiyonu": plan.get("label"),
         "max_kat": plan.get("max_floors"),
         "taks": zoning.get("taks"),
@@ -40,14 +41,16 @@ def _facts(data: dict[str, Any], narration: str) -> str:
 def generate_with_usage(data: dict[str, Any], narration: str) -> tuple[str | None, dict | None]:
     if not ready():
         return None, None
+    target_chars = 340
     prompt = (
-        "Aşağıdaki parsel bilgilerini kullanarak Türkçe, akıcı ve kısa bir tanıtım "
+        "Aşağıdaki parsel bilgilerini kullanarak Türkçe, akıcı bir tanıtım "
         "anlatımı yaz. Yalnızca verilen bilgileri kullan; yeni imar, fiyat, kat veya "
-        "hukuki iddia ekleme. 45-70 kelime arasında, iki-üç cümlelik bir metin olsun. "
+        "hukuki iddia ekleme. Mevcut anlatımı kısaltma; aynı bilgileri koru. "
+        f"Yaklaşık {target_chars} karakter ve 55-65 kelime olsun; {target_chars + 20} karakteri geçme. "
         "Son cümlede bilgilerin bilgi amaçlı olduğunu ve resmî imar belgesi yerine "
         "geçmediğini belirt. Sadece anlatım metnini döndür; başlık, madde işareti veya "
         "açıklama ekleme.\n\n"
-        f"VERİ: {_facts(data, narration)}"
+        f"MEVCUT ANLATIM: {narration}\nVERİ: {_facts(data, narration)}"
     )
     try:
         response = httpx.post(
@@ -56,7 +59,7 @@ def generate_with_usage(data: dict[str, Any], narration: str) -> tuple[str | Non
             headers={"Content-Type": "application/json"},
             json={
                 "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.45, "maxOutputTokens": 350},
+                "generationConfig": {"temperature": 0.35, "maxOutputTokens": 400},
             },
             timeout=90,
         )

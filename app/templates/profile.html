@@ -56,6 +56,7 @@
       <div class="panel">
         <div class="panel-head compact"><h2>Yeni ses profili oluştur</h2><span class="pill">XTTS</span></div>
         <p class="fineprint">10–60 saniyelik temiz bir ses kaydı yükle. Kayıt sessiz bir odada, doğal konuşma tonunda olmalı.</p>
+        <p class="fineprint">Ses profili oluşturma ve önizleme <b>yerel XTTS</b> ile çalışır; bu adımda ElevenLabs çağrısı yapılmaz. ElevenLabs yalnızca <b>ElevenLabs</b> ve <b>Gemini</b> video seçeneklerinde kullanılır.</p>
         <form method="post" action="/profile/create" enctype="multipart/form-data" class="profile-form">
           <label>Profil adı<input name="name" value="" maxlength="120" placeholder="örn. Kendi sesim"></label>
           <label>Referans ses<input name="file" type="file" accept="audio/*" required></label>
