@@ -372,6 +372,10 @@ select:disabled { opacity: .55; }
 .video-action strong { display: block; color: var(--text); font-size: 14px; }
 .video-action small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .video-action-state { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.video-engine-row { display: flex; align-items: center; gap: 8px; width: 100%; justify-content: flex-end; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.06); }
+.video-engine-row:first-child { border-top: 0; padding-top: 0; }
+.video-engine-name { margin-right: auto; color: var(--muted); font-size: 11px; font-weight: 700; }
+.video-action-state .secondary { min-height: 36px; padding: 8px 11px; font-size: 11px; border-radius: 9px; }
 .video-progress { color: var(--accent-2); font-size: 13px; font-weight: 700; }
 .video-error { max-width: 280px; color: #ff8d82; font-size: 11px; line-height: 1.4; }
 @media (max-width: 760px) { .video-actions { grid-template-columns: 1fr; } }

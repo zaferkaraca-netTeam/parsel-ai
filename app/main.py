@@ -28,7 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from .services import mpt_video, pipeline, render, tkgm, voice_profiles
+from .services import gemini_script, mpt_video, pipeline, render, tkgm, voice_profiles
 from .tr_text import tr_title
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -273,6 +273,7 @@ JOB_TIMEOUT = timedelta(minutes=10)
 
 class VideoRequest(BaseModel):
     aspect: str = "9:16"
+    engine: str = "mpt"
 
 
 class JobInput(BaseModel):
@@ -966,18 +967,31 @@ def _rebuild_bundle(job_id: str) -> None:
                 archive.write(path_item, path_item.relative_to(job_dir))
 
 
-def _update_video_variant(job_id: str, aspect: str, update: dict[str, Any]) -> None:
+def video_variant_key(aspect: str, engine: str) -> str:
+    return aspect if engine == "mpt" else f"{aspect}:{engine}"
+
+
+def _update_video_variant(job_id: str, variant_key: str, update: dict[str, Any]) -> None:
     job = get_job(job_id)
     if not job:
         return
     result = job.get("result") or {}
     variants = video_variants(result)
-    variants[aspect] = {**(variants.get(aspect) or {}), **update, "aspect": aspect}
+    existing = variants.get(variant_key) or {}
+    aspect = str(existing.get("aspect") or variant_key.split(":", 1)[0])
+    variants[variant_key] = {**existing, **update, "aspect": aspect}
     result["video_variants"] = variants
     set_job(job_id, result=result)
 
 
-def _video_worker(job_id: str, aspect: str, voice_profile: str | None = None, voice_profile_name: str | None = None) -> None:
+VIDEO_PROVIDERS = {
+    "mpt": "MoneyPrinterTurbo",
+    "elevenlabs": "MoneyPrinterTurbo + ElevenLabs",
+    "gemini": "Gemini + ElevenLabs + MoneyPrinterTurbo",
+}
+
+
+def _video_worker(job_id: str, aspect: str, variant_key: str, voice_profile: str | None = None, voice_profile_name: str | None = None, engine: str = "mpt") -> None:
     try:
         job = get_job(job_id)
         if not job or job.get("status") != "done":
@@ -988,28 +1002,30 @@ def _video_worker(job_id: str, aspect: str, voice_profile: str | None = None, vo
             data,
             DATA_DIR,
             aspect,
-            lambda state: _update_video_variant(job_id, aspect, state),
+            lambda state: _update_video_variant(job_id, variant_key, state),
             voice_profile=voice_profile,
             voice_profile_name=voice_profile_name,
+            engine=engine,
         )
         job = get_job(job_id)
         result = job.get("result") or {}
         variants = video_variants(result)
-        variants[aspect] = {**(variants.get(aspect) or {}), **meta, "status": "done", "progress": 100, "error": None, "aspect": aspect}
+        variants[variant_key] = {**(variants.get(variant_key) or {}), **meta, "status": "done", "progress": 100, "error": None, "aspect": aspect}
         result["video_variants"] = variants
         result.setdefault("assets", {})[meta["file"]] = (
-            "MoneyPrinterTurbo 16:9 video" if aspect == "16:9" else "MoneyPrinterTurbo 9:16 Shorts"
+            f"{meta.get('provider') or VIDEO_PROVIDERS.get(engine, 'MoneyPrinterTurbo')} "
+            + ("16:9 video" if aspect == "16:9" else "9:16 Shorts")
         )
-        if aspect == "16:9":
+        if aspect == "16:9" and engine == "mpt":
             result["video"] = {key: meta.get(key) for key in ("provider", "task_id", "file", "aspect", "width", "height", "duration", "narration")}
         set_job(job_id, result=result)
         _rebuild_bundle(job_id)
     except Exception as exc:
         logger.error("video job %s %s failed: %s", job_id, aspect, traceback.format_exc())
-        _update_video_variant(job_id, aspect, {"status": "failed", "error": str(exc), "progress": 0})
+        _update_video_variant(job_id, variant_key, {"status": "failed", "error": str(exc), "progress": 0})
     finally:
         with _video_lock:
-            _video_running.discard((job_id, aspect))
+            _video_running.discard((job_id, variant_key))
 
 
 def reset_interrupted_videos() -> None:
@@ -1688,8 +1704,15 @@ def api_create_job(payload: JobInput, user: dict[str, Any] = Depends(require_aut
 @app.post("/api/jobs/{job_id}/video")
 def api_create_video(job_id: str, payload: VideoRequest, user: dict[str, Any] = Depends(require_auth)):
     aspect = payload.aspect.strip()
+    engine = (payload.engine or "mpt").strip().lower()
     if aspect not in {"16:9", "9:16"}:
         raise HTTPException(status_code=422, detail="Geçersiz video oranı.")
+    if engine not in VIDEO_PROVIDERS:
+        raise HTTPException(status_code=422, detail="Geçersiz video motoru.")
+    if engine in {"elevenlabs", "gemini"} and not voice_profiles.elevenlabs_ready():
+        raise HTTPException(status_code=422, detail="ElevenLabs API anahtarı veya varsayılan sesi tanımlı değil.")
+    if engine == "gemini" and not gemini_script.ready():
+        raise HTTPException(status_code=422, detail="GOOGLE_API_KEY tanımlı değil.")
     job = get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="İş bulunamadı.")
@@ -1698,34 +1721,36 @@ def api_create_video(job_id: str, payload: VideoRequest, user: dict[str, Any] = 
     if job.get("status") != "done":
         raise HTTPException(status_code=409, detail="Video için işin tamamlanması gerekir.")
     variants = video_variants(job.get("result"))
-    existing = variants.get(aspect) or {}
+    variant_key = video_variant_key(aspect, engine)
+    existing = variants.get(variant_key) or {}
     if existing.get("status") in {"queued", "processing", "done"}:
-        return {"status": existing.get("status"), "aspect": aspect, "video": existing}
-    key = (job_id, aspect)
+        return {"status": existing.get("status"), "aspect": aspect, "engine": engine, "video": existing}
+    key = (job_id, variant_key)
     with _video_lock:
         if key in _video_running:
-            return {"status": "processing", "aspect": aspect, "video": existing}
+            return {"status": "processing", "aspect": aspect, "engine": engine, "video": existing}
         _video_running.add(key)
     result = job.get("result") or {}
     variants = video_variants(result)
     voice_profile, voice_profile_name = effective_voice_profile(user)
-    variants[aspect] = {
+    variants[variant_key] = {
         "status": "queued",
         "progress": 0,
         "aspect": aspect,
-        "provider": "MoneyPrinterTurbo",
+        "engine": engine,
+        "provider": VIDEO_PROVIDERS[engine],
         "error": None,
-        "voice_profile": voice_profile,
-        "voice_profile_name": voice_profile_name,
+        "voice_profile": voice_profile if engine == "mpt" else None,
+        "voice_profile_name": voice_profile_name if engine == "mpt" else "ElevenLabs",
     }
     result["video_variants"] = variants
     set_job(job_id, result=result)
     threading.Thread(
         target=_video_worker,
-        args=(job_id, aspect, voice_profile, voice_profile_name),
+        args=(job_id, aspect, variant_key, voice_profile, voice_profile_name, engine),
         daemon=True,
     ).start()
-    return {"status": "queued", "aspect": aspect}
+    return {"status": "queued", "aspect": aspect, "engine": engine}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -1813,6 +1838,10 @@ def job_page(request: Request, job_id: str, user: dict[str, Any] = Depends(requi
             "sources": unique_sources(result),
             "video_variants": variants,
             "job_voice_name": job_voice_name,
+            "elevenlabs_ready": voice_profiles.elevenlabs_ready(),
+            "gemini_ready": gemini_script.ready(),
+            "video_engines": ["mpt", "elevenlabs", "gemini"],
+            "video_engine_labels": {"mpt": "MoneyPrinter", "elevenlabs": "ElevenLabs", "gemini": "Gemini + ElevenLabs"},
             "area_diff": area_diff,
             "report_html": report_html,
             "current_user": user,

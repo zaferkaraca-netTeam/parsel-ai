@@ -1,3 +1,24 @@
+{% macro video_engine_row(aspect, engine, variant_key, v) %}
+<div class="video-engine-row">
+  <span class="video-engine-name">{{ video_engine_labels[engine] }}</span>
+  {% if v.status == 'done' %}
+  <a class="quiet-link" href="/jobs/{{ job.id }}/download/{{ v.file }}" download>MP4 ↓</a>
+  {% elif v.status in ['queued', 'processing'] %}
+  <div class="video-progress-box" data-video-box="{{ variant_key }}">
+    <div class="video-progress-top"><span data-video-stage="{{ variant_key }}">{{ v.message or 'Video işleniyor' }}</span><b data-video-state="{{ variant_key }}">{{ v.progress or 0 }}%</b></div>
+    <div class="video-progress-track"><i data-video-bar="{{ variant_key }}" style="width: {{ v.progress or 0 }}%"></i></div>
+  </div>
+  {% else %}
+  {% if v.status == 'failed' %}<span class="video-error" data-video-state="{{ variant_key }}">{{ v.error or 'Hata' }}</span>{% endif %}
+  <button class="{{ 'primary' if engine == 'mpt' else 'secondary' }} video-generate" data-aspect="{{ aspect }}" data-engine="{{ engine }}" data-variant="{{ variant_key }}"{% if engine == 'elevenlabs' and not elevenlabs_ready %} disabled title="ElevenLabs API anahtarı tanımlı değil"{% endif %}{% if engine == 'gemini' and not gemini_ready %} disabled title="GOOGLE_API_KEY tanımlı değil"{% endif %}>{{ 'Yeniden dene' if v.status == 'failed' else ('ElevenLabs ile üret' if engine == 'elevenlabs' else ('Gemini ile üret' if engine == 'gemini' else 'Üret')) }}</button>
+  <div class="video-progress-box hidden" data-video-box="{{ variant_key }}">
+    <div class="video-progress-top"><span data-video-stage="{{ variant_key }}">Kuyruğa alındı</span><b data-video-state="{{ variant_key }}">0%</b></div>
+    <div class="video-progress-track"><i data-video-bar="{{ variant_key }}" style="width: 0%"></i></div>
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
 <!doctype html>
 <html lang="tr">
 <head>
@@ -9,7 +30,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261206l">
+<link rel="stylesheet" href="/static/style.css?v=20261209a">
   {% include "partials/analytics_head.html" %}
 </head>
 <body>
@@ -120,47 +141,30 @@
     {% set variants = video_variants or {} %}
     <section class="panel video-panel" id="video-actions">
       <div class="panel-head">
-        <div><h2>Video üretimi</h2><p>MoneyPrinterTurbo ile sesli, altyazılı tanıtım videosu. Ses profili: <a href="/profile">{{ job_voice_name or 'Varsayılan (Emel)' }}</a></p></div>
+        <div><h2>Video üretimi</h2><p>MoneyPrinterTurbo görselleri; ses için ElevenLabs, senaryo için Gemini seçenekleri. Ses profili: <a href="/profile">{{ job_voice_name or 'Varsayılan (Emel)' }}</a></p></div>
         <span class="pill">16:9 / 9:16</span>
       </div>
       <div class="video-actions">
         {% for aspect in ['16:9', '9:16'] %}
-        {% set v = variants.get(aspect, {}) %}
         <div class="video-action">
           <div><strong>{{ '16:9 Tanıtım' if aspect == '16:9' else '9:16 Shorts / Reels' }}</strong><small>{{ 'YouTube / web' if aspect == '16:9' else 'Instagram / TikTok' }}</small></div>
           <div class="video-action-state" data-aspect="{{ aspect }}">
-            {% if v.status == 'done' %}
-            <span class="pill">hazır</span><a class="quiet-link" href="/jobs/{{ job.id }}/download/{{ v.file }}" download>MP4 ↓</a>
-            {% elif v.status in ['queued', 'processing'] %}
-            <div class="video-progress-box" data-video-box="{{ aspect }}">
-              <div class="video-progress-top"><span data-video-stage="{{ aspect }}">{{ v.message or 'Video işleniyor' }}</span><b data-video-state="{{ aspect }}">{{ v.progress or 0 }}%</b></div>
-              <div class="video-progress-track"><i data-video-bar="{{ aspect }}" style="width: {{ v.progress or 0 }}%"></i></div>
-            </div>
-            {% elif v.status == 'failed' %}
-            <span class="video-error" data-video-state="{{ aspect }}">{{ v.error or 'Hata' }}</span><button class="primary video-generate" data-aspect="{{ aspect }}">Tekrar dene</button>
-            <div class="video-progress-box hidden" data-video-box="{{ aspect }}">
-              <div class="video-progress-top"><span data-video-stage="{{ aspect }}">Kuyruğa alındı</span><b data-video-state="{{ aspect }}">0%</b></div>
-              <div class="video-progress-track"><i data-video-bar="{{ aspect }}" style="width: 0%"></i></div>
-            </div>
-            {% else %}
-            <button class="primary video-generate" data-aspect="{{ aspect }}">Üret</button>
-            <div class="video-progress-box hidden" data-video-box="{{ aspect }}">
-              <div class="video-progress-top"><span data-video-stage="{{ aspect }}">Kuyruğa alındı</span><b data-video-state="{{ aspect }}">0%</b></div>
-              <div class="video-progress-track"><i data-video-bar="{{ aspect }}" style="width: 0%"></i></div>
-            </div>
-            {% endif %}
+            {% for engine in video_engines %}
+            {% set variant_key = aspect if engine == 'mpt' else aspect ~ ':' ~ engine %}
+            {% set v = variants.get(variant_key, {}) %}
+            {{ video_engine_row(aspect, engine, variant_key, v) }}
+            {% endfor %}
           </div>
         </div>
         {% endfor %}
       </div>
     </section>
 
-    {% for aspect in ['16:9', '9:16'] %}
-    {% set v = variants.get(aspect, {}) %}
+    {% for variant_key, v in variants.items() %}
     {% if v.status == 'done' and v.file %}
     <section class="panel video-panel">
       <div class="panel-head">
-        <div><h2>{{ '16:9 Tanıtım videosu' if aspect == '16:9' else '9:16 Shorts / Reels' }}</h2><p>{{ v.provider or 'MoneyPrinterTurbo' }} · {{ aspect }} · {{ (v.duration or 0)|round(1) }} sn{% if v.voice_profile_name or job_voice_name %} · Ses: {{ v.voice_profile_name or job_voice_name }}{% endif %}</p></div>
+        <div><h2>{{ v.provider or 'Video' }} · {{ v.aspect }}</h2><p>{{ v.aspect }} · {{ (v.duration or 0)|round(1) }} sn{% if v.voice_profile_name %} · Ses: {{ v.voice_profile_name }}{% endif %}</p></div>
         <a class="quiet-link" href="/jobs/{{ job.id }}/download/{{ v.file }}" download>MP4 indir ↓</a>
       </div>
       <video src="/jobs/{{ job.id }}/files/{{ v.file }}{% if v.task_id %}?v={{ v.task_id }}{% endif %}" controls playsinline preload="metadata"></video>
@@ -264,7 +268,7 @@
   {% else %}
   <script>window.PARSEL_JOB_ID = {{ job.id | tojson }};</script>
   {% endif %}
-  <script src="/static/job.js?v=20261206f"></script>
+  <script src="/static/job.js?v=20261209a"></script>
   {% if result %}
   <script src="https://maps.googleapis.com/maps/api/js?key={{ google_key }}&language=tr&region=TR&callback=initParcelMap" async defer></script>
   {% endif %}

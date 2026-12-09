@@ -103,21 +103,25 @@ function initParcelMap() {
   }
 }
 
-function setVideoStatus(aspect, text, progress, stage) {
+function videoVariantKey(aspect, engine) {
+  return engine === "mpt" ? aspect : `${aspect}:${engine}`;
+}
+
+function setVideoStatus(variantKey, text, progress, stage) {
   document.querySelectorAll("[data-video-box]").forEach((element) => {
-    if (element.dataset.videoBox === aspect) element.classList.remove("hidden");
+    if (element.dataset.videoBox === variantKey) element.classList.remove("hidden");
   });
   document.querySelectorAll(".video-generate").forEach((element) => {
-    if (element.dataset.aspect === aspect) element.hidden = true;
+    if (element.dataset.variant === variantKey) element.hidden = true;
   });
   document.querySelectorAll("[data-video-state]").forEach((element) => {
-    if (element.dataset.videoState === aspect) element.textContent = text;
+    if (element.dataset.videoState === variantKey) element.textContent = text;
   });
   document.querySelectorAll("[data-video-bar]").forEach((element) => {
-    if (element.dataset.videoBar === aspect) element.style.width = `${progress || 0}%`;
+    if (element.dataset.videoBar === variantKey) element.style.width = `${progress || 0}%`;
   });
   document.querySelectorAll("[data-video-stage]").forEach((element) => {
-    if (element.dataset.videoStage === aspect && stage) element.textContent = stage;
+    if (element.dataset.videoStage === variantKey && stage) element.textContent = stage;
   });
 }
 
@@ -134,50 +138,55 @@ async function pollVideo() {
     const response = await fetch(`/api/jobs/${jobId}`);
     const data = await response.json();
     const variants = (data.result && data.result.video_variants) || {};
-    let active = false;
-    for (const [aspect, variant] of Object.entries(variants)) {
-      if (variant.status === "done") {
+    const pending = Object.entries(variants).filter(([, variant]) =>
+      variant.status === "queued" || variant.status === "processing"
+    );
+    if (!pending.length) return;
+    for (const [variantKey, variant] of pending) {
+      if (variant.status === "done" || variant.status === "failed") {
         window.location.reload();
         return;
       }
-      if (variant.status === "failed") {
-        window.location.reload();
-        return;
-      }
-      if (variant.status === "queued" || variant.status === "processing") {
-        active = true;
-        const stage = variant.message && variant.message !== "Video işleniyor"
-          ? variant.message
-          : progressStage(variant.progress || 0);
-        setVideoStatus(aspect, `${variant.progress || 0}%`, variant.progress || 0, stage);
-      }
+      const stage = variant.message && variant.message !== "Video işleniyor"
+        ? variant.message
+        : progressStage(variant.progress || 0);
+      setVideoStatus(variantKey, `${variant.progress || 0}%`, variant.progress || 0, stage);
     }
-    if (active) setTimeout(pollVideo, 2500);
+    setTimeout(pollVideo, 2500);
   } catch (error) {
     setTimeout(pollVideo, 4000);
   }
 }
 
-async function generateVideo(aspect, button) {
+async function generateVideo(aspect, button, engine = "mpt") {
   if (button) button.disabled = true;
-  setVideoStatus(aspect, "0%", 0, "Kuyruğa alındı");
+  const variantKey = videoVariantKey(aspect, engine);
+  const stage = engine === "gemini"
+    ? "Gemini senaryosu hazırlanıyor"
+    : engine === "elevenlabs"
+      ? "ElevenLabs sesi hazırlanıyor"
+      : "Kuyruğa alındı";
+  setVideoStatus(variantKey, "0%", 0, stage);
   try {
     const response = await fetch(`/api/jobs/${jobId}/video`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ aspect }),
+      body: JSON.stringify({ aspect, engine }),
     });
-    if (!response.ok) throw new Error("Video başlatılamadı.");
-    setVideoStatus(aspect, "0%", 0, "Kuyruğa alındı");
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.detail || "Video başlatılamadı.");
+    }
+    setVideoStatus(variantKey, "0%", 0, stage);
     setTimeout(pollVideo, 1800);
   } catch (error) {
-    setVideoStatus(aspect, "hata");
+    setVideoStatus(variantKey, "hata", 0, error.message || "Video başlatılamadı");
     if (button) button.disabled = false;
   }
 }
 
 document.querySelectorAll(".video-generate").forEach((button) => {
-  button.addEventListener("click", () => generateVideo(button.dataset.aspect, button));
+  button.addEventListener("click", () => generateVideo(button.dataset.aspect, button, button.dataset.engine || "mpt"));
 });
 
 if (jobData) {

@@ -9,7 +9,7 @@ from typing import Any, Callable
 import httpx
 from PIL import Image, ImageFilter, ImageOps
 
-from . import voice_profiles
+from . import gemini_script, voice_profiles
 
 MPT_URL = os.getenv("PARSEL_MPT_URL", "http://127.0.0.1:8080/api/v1").rstrip("/")
 MPT_AUDIO_DIR = Path(os.getenv("PARSEL_MPT_AUDIO_DIR", "/home/zfrkrc/yeniproje/MoneyPrinterTurbo/storage/parsel_audio"))
@@ -170,7 +170,11 @@ def generate(
     on_update: Callable[[dict[str, Any]], None],
     voice_profile: str | None = None,
     voice_profile_name: str | None = None,
+    engine: str = "mpt",
 ) -> dict[str, Any]:
+    engine = (engine or "mpt").strip().lower()
+    if engine not in {"mpt", "elevenlabs", "gemini"}:
+        raise ValueError("Desteklenmeyen video motoru.")
     if aspect not in ASPECT_SIZE:
         raise ValueError("Desteklenmeyen video oranı.")
     job_dir = data_dir / "jobs" / job_id
@@ -196,8 +200,24 @@ def generate(
             on_update({"status": "processing", "progress": 4, "message": "Görseller yükleniyor"})
             uploaded.append(_upload(path, f"{job_id}_{aspect.replace(':', '-')}_{index}_{path.name}"))
         script = narration(data)
+        if engine == "gemini":
+            on_update({"status": "processing", "progress": 5, "message": "Gemini anlatımı hazırlanıyor"})
+            generated = gemini_script.generate(data, script)
+            if not generated:
+                raise RuntimeError("Gemini anlatımı üretilemedi; GOOGLE_API_KEY ve model erişimini kontrol edin.")
+            script = generated
         profile_audio_path = None
-        if voice_profile:
+        if engine in {"elevenlabs", "gemini"}:
+            if not voice_profiles.elevenlabs_ready():
+                raise RuntimeError("ElevenLabs API anahtarı veya varsayılan sesi tanımlı değil.")
+            on_update({"status": "processing", "progress": 6, "message": "ElevenLabs sesi üretiliyor"})
+            audio = voice_profiles.synthesize_elevenlabs(script)
+            if not audio:
+                raise RuntimeError("ElevenLabs sesi üretilemedi.")
+            MPT_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+            profile_audio_path = MPT_AUDIO_DIR / f"{job_id}_{aspect.replace(':', '-')}_{uuid.uuid4().hex}.mp3"
+            profile_audio_path.write_bytes(audio)
+        elif voice_profile:
             on_update({"status": "processing", "progress": 6, "message": "Ses profiliyle anlatım üretiliyor"})
             audio = voice_profiles.synthesize(script, voice_profile, "tr", 0.95)
             if not audio:
@@ -232,11 +252,12 @@ def generate(
                 with httpx.Client(timeout=300, follow_redirects=True) as client:
                     video_response = client.get(f"{MPT_URL}/download/{relative}")
                     video_response.raise_for_status()
-                filename = "parsel_video.mp4" if aspect == "16:9" else "parsel_video_vertical.mp4"
+                suffix = "" if engine == "mpt" else f"_{engine}"
+                filename = (f"parsel_video{suffix}.mp4" if aspect == "16:9" else f"parsel_video_vertical{suffix}.mp4")
                 target = assets_dir / filename
                 target.write_bytes(video_response.content)
                 if profile_audio_path:
-                    on_update({"status": "processing", "progress": 92, "message": "Ses profili ve altyazı birleştiriliyor"})
+                    on_update({"status": "processing", "progress": 92, "message": "Ses ve altyazı birleştiriliyor"})
                     _replace_audio(target, profile_audio_path)
                 width, height = ASPECT_SIZE[aspect]
                 return {
@@ -248,9 +269,12 @@ def generate(
                     "height": height,
                     "duration": task.get("audio_duration") or 0,
                     "narration": script,
-                    "provider": "MoneyPrinterTurbo",
-                    "voice_profile": voice_profile or None,
-                    "voice_profile_name": voice_profile_name or None,
+                    "provider": "Gemini + ElevenLabs + MoneyPrinterTurbo" if engine == "gemini" else (
+                        "MoneyPrinterTurbo + ElevenLabs" if engine == "elevenlabs" else "MoneyPrinterTurbo"
+                    ),
+                    "engine": engine,
+                    "voice_profile": voice_profile if engine == "mpt" else None,
+                    "voice_profile_name": (voice_profile_name if engine == "mpt" else "ElevenLabs"),
                 }
         raise RuntimeError("MoneyPrinterTurbo video zaman aşımına uğradı.")
     finally:

@@ -90,6 +90,16 @@ def _elevenlabs_synthesize(text: str, profile_id: str) -> bytes | None:
         return None
 
 
+def elevenlabs_ready() -> bool:
+    return bool(ELEVENLABS_API_KEY and (ELEVENLABS_VOICE_ID or ELEVENLABS_VOICE_MAP.get(ELEVENLABS_PROFILE_ID)))
+
+
+def synthesize_elevenlabs(text: str, profile_id: str | None = None) -> bytes | None:
+    if not (text or "").strip():
+        return None
+    return _elevenlabs_synthesize(text, profile_id or ELEVENLABS_PROFILE_ID)
+
+
 def synthesize(text: str, profile_id: str, language: str = "tr", speed: float = 0.95) -> bytes | None:
     if not profile_id or not (text or "").strip():
         return None
