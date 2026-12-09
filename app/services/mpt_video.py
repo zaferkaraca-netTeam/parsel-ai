@@ -82,6 +82,46 @@ def narration(data: dict[str, Any]) -> str:
     return text
 
 
+def brand_narration(data: dict[str, Any]) -> str:
+    parcel = data.get("parcel") or {}
+    info = data.get("geometry") or {}
+    zoning = data.get("zoning") or data.get("keos") or {}
+    plan = (zoning.get("plan") or [{}])[0]
+    area = parcel.get("alan") or info.get("area_m2")
+    zoning_area = (zoning.get("parcel") or {}).get("alan_m2")
+    building = data.get("building_name")
+    text = (
+        f"{building + ' olarak bilinen ' if building else ''}{parcel.get('il')} {parcel.get('ilce')} {parcel.get('mahalle')} mahallesinde, "
+        f"{parcel.get('ada')} ada {parcel.get('parsel')} parsel. "
+        f"TKGM kaydına göre yaklaşık {_area_text(area)} metrekare. "
+        "Uydu görüntüsünde parsel sınırlarını ve çevresini birlikte görüyoruz. "
+        "Sokak ve çevre görünümü ile parsel planı da videoda yer alıyor. "
+    )
+    if zoning.get("status") == "found" or plan.get("label"):
+        source = zoning.get("source") or "Belediye imar kaydı"
+        text += f"{source} kaydında plan fonksiyonu {plan.get('label') or 'okunamadı'} olarak görünüyor"
+        floor = plan.get("max_floors")
+        if floor:
+            text += f", maksimum {floor:g} kat"
+        ratios = []
+        if zoning.get("taks") is not None:
+            ratios.append(f"TAKS {zoning['taks']:g}")
+        if zoning.get("kaks") is not None:
+            ratios.append(f"KAKS {zoning['kaks']:g}")
+        if ratios:
+            text += ", " + ", ".join(ratios)
+        text += "."
+        if zoning_area:
+            text += f" Belediye imar kaydındaki alan yaklaşık {_area_text(zoning_area)} metrekare."
+    else:
+        text += "Belediye imar kaydı bu sorguda okunamadı."
+    price = str(data.get("price") or "").strip()
+    if price:
+        text += f" Bu parsel için talep edilen fiyat {price}."
+    text += " Bu bilgiler bilgi amaçlıdır; resmî imar belgesi yerine geçmez."
+    return text
+
+
 def _verticalize(source: Path, output: Path) -> None:
     image = Image.open(source).convert("RGB")
     width, height = 1080, 1920
@@ -173,7 +213,7 @@ def generate(
     engine: str = "mpt",
 ) -> dict[str, Any]:
     engine = (engine or "mpt").strip().lower()
-    if engine not in {"mpt", "elevenlabs", "gemini"}:
+    if engine not in {"mpt", "elevenlabs", "gemini", "brand"}:
         raise ValueError("Desteklenmeyen video motoru.")
     if aspect not in ASPECT_SIZE:
         raise ValueError("Desteklenmeyen video oranı.")
@@ -199,7 +239,7 @@ def generate(
         for index, path in enumerate(upload_paths, start=1):
             on_update({"status": "processing", "progress": 4, "message": "Görseller yükleniyor"})
             uploaded.append(_upload(path, f"{job_id}_{aspect.replace(':', '-')}_{index}_{path.name}"))
-        script = narration(data)
+        script = brand_narration(data) if engine == "brand" else narration(data)
         if engine == "gemini":
             on_update({"status": "processing", "progress": 5, "message": "Gemini anlatımı hazırlanıyor"})
             generated = gemini_script.generate(data, script)
@@ -207,7 +247,7 @@ def generate(
                 raise RuntimeError("Gemini anlatımı üretilemedi; GOOGLE_API_KEY ve model erişimini kontrol edin.")
             script = generated
         profile_audio_path = None
-        if engine in {"elevenlabs", "gemini"}:
+        if engine in {"elevenlabs", "gemini", "brand"}:
             if not voice_profiles.elevenlabs_ready():
                 raise RuntimeError("ElevenLabs API anahtarı veya varsayılan sesi tanımlı değil.")
             on_update({"status": "processing", "progress": 6, "message": "ElevenLabs sesi üretiliyor"})
@@ -252,7 +292,7 @@ def generate(
                 with httpx.Client(timeout=300, follow_redirects=True) as client:
                     video_response = client.get(f"{MPT_URL}/download/{relative}")
                     video_response.raise_for_status()
-                suffix = "" if engine == "mpt" else f"_{engine}"
+                suffix = "_brand_middle" if engine == "brand" else ("" if engine == "mpt" else f"_{engine}")
                 filename = (f"parsel_video{suffix}.mp4" if aspect == "16:9" else f"parsel_video_vertical{suffix}.mp4")
                 target = assets_dir / filename
                 target.write_bytes(video_response.content)
@@ -269,8 +309,10 @@ def generate(
                     "height": height,
                     "duration": task.get("audio_duration") or 0,
                     "narration": script,
-                    "provider": "Gemini + ElevenLabs + MoneyPrinterTurbo" if engine == "gemini" else (
-                        "MoneyPrinterTurbo + ElevenLabs" if engine == "elevenlabs" else "MoneyPrinterTurbo"
+                    "provider": "Marka şablonu · ElevenLabs + MoneyPrinterTurbo" if engine == "brand" else (
+                        "Gemini + ElevenLabs + MoneyPrinterTurbo" if engine == "gemini" else (
+                            "MoneyPrinterTurbo + ElevenLabs" if engine == "elevenlabs" else "MoneyPrinterTurbo"
+                        )
                     ),
                     "engine": engine,
                     "voice_profile": voice_profile if engine == "mpt" else None,

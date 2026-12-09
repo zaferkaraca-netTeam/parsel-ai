@@ -63,6 +63,31 @@
         </form>
       </div>
     </section>
+    <section class="panel" id="marka">
+      <div class="panel-head compact"><h2>Marka profili</h2><span class="pill">{{ 'hazır' if brand.ready else 'eksik' }}</span></div>
+      <p class="fineprint">Müşteri açılış/kapanış klipleri, logo ve WhatsApp numarası video şablonunda kullanılır. Her sahneyi iki kez çekip yükleyin; 7–10 saniye, dikey, temiz ses ve sade arka plan önerilir.</p>
+      {% if brand.opening or brand.closing %}
+      <div class="profile-card-row">
+        <div class="profile-card-head"><strong>Yüklü marka dosyaları</strong><small>açılış / kapanış / logo</small></div>
+        <div class="profile-card-actions">
+          {% if brand.opening %}<video controls preload="metadata" src="/profile/brand/file/opening" style="width:150px;border-radius:10px"></video>{% endif %}
+          {% if brand.closing %}<video controls preload="metadata" src="/profile/brand/file/closing" style="width:150px;border-radius:10px"></video>{% endif %}
+          {% if brand.logo %}<img src="/profile/brand/file/logo" alt="Marka logosu" style="height:44px;object-fit:contain">{% endif %}
+        </div>
+      </div>
+      {% endif %}
+      <form method="post" action="/profile/brand" enctype="multipart/form-data" class="profile-form">
+        <div class="form-grid">
+          <label>Açılış klibi 1<input name="opening_1" type="file" accept="video/*"></label>
+          <label>Açılış klibi 2<input name="opening_2" type="file" accept="video/*"></label>
+          <label>Kapanış klibi 1<input name="closing_1" type="file" accept="video/*"></label>
+          <label>Kapanış klibi 2<input name="closing_2" type="file" accept="video/*"></label>
+          <label>Logo<input name="logo" type="file" accept="image/*"></label>
+          <label>WhatsApp numarası<input name="whatsapp" value="{{ brand.whatsapp or '' }}" maxlength="40" placeholder="+90 5xx xxx xx xx"></label>
+        </div>
+        <button class="primary" type="submit">Marka profilini kaydet <span>→</span></button>
+      </form>
+    </section>
     <section class="panel">
       <div class="panel-head compact"><h2>Tüm profiller</h2><span class="pill">{{ profiles|length }} profil</span></div>
       {% if profiles %}

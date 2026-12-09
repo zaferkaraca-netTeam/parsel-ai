@@ -52,6 +52,11 @@
         <small>Resmî kayıttan gelmez; yalnızca bu sorgu için kullanılır. Boş bırakırsanız bina adı gösterilmez.</small>
       </label>
 
+      <label class="building-name-field">Talep fiyatı <small>opsiyonel · marka videosu fiyat kartı</small>
+        <input id="price" name="price" placeholder="örn. 4.250.000 TL" autocomplete="off" maxlength="60">
+        <small>Girilirse marka şablonlu videoda fiyat kartı ve seslendirme metni eklenir.</small>
+      </label>
+
       <div class="tabs" role="tablist">
         <button class="tab active" data-tab="parcel" type="button">Ada / Parsel</button>
         <button class="tab" data-tab="coord" type="button">Koordinat</button>
@@ -110,7 +115,7 @@
     <span>Parsel AI</span>
     <span>Bilgilendirme amaçlıdır; resmi tapu/imar belgesi değildir.</span>
   </footer>
-  <script src="/static/index.js?v=20261206d"></script>
+  <script src="/static/index.js?v=20261209b"></script>
   {% if google_key %}
   <script src="https://maps.googleapis.com/maps/api/js?key={{ google_key }}&language=tr&region=TR&callback=initLocationPicker" async defer></script>
   {% endif %}

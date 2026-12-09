@@ -15,6 +15,7 @@ import uuid
 import zipfile
 from datetime import datetime, timezone, timedelta
 from email.message import EmailMessage
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
@@ -28,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from .services import gemini_script, mpt_video, pipeline, render, tkgm, voice_profiles
+from .services import brand_video, gemini_script, mpt_video, pipeline, render, tkgm, voice_profiles
 from .tr_text import tr_title
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -286,6 +287,7 @@ class JobInput(BaseModel):
     ada: str | None = None
     parsel: str | None = None
     building_name: str | None = None
+    price: str | None = None
     lat: float | None = None
     lon: float | None = None
 
@@ -397,6 +399,20 @@ def init_db() -> None:
         database.execute(
             "CREATE TABLE IF NOT EXISTS profile_aliases ("
             "profile_id TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS brand_profiles (
+                username TEXT PRIMARY KEY,
+                opening_1 TEXT,
+                opening_2 TEXT,
+                closing_1 TEXT,
+                closing_2 TEXT,
+                logo TEXT,
+                whatsapp TEXT,
+                updated_at TEXT NOT NULL
+            )
+            """
         )
         columns = {row["name"] for row in database.execute("PRAGMA table_info(jobs)")}
         if "owner" not in columns:
@@ -985,6 +1001,7 @@ def _update_video_variant(job_id: str, variant_key: str, update: dict[str, Any])
 
 
 VIDEO_PROVIDERS = {
+    "brand": "Marka şablonu · ElevenLabs + MoneyPrinterTurbo",
     "mpt": "MoneyPrinterTurbo",
     "elevenlabs": "MoneyPrinterTurbo + ElevenLabs",
     "gemini": "Gemini + ElevenLabs + MoneyPrinterTurbo",
@@ -996,7 +1013,9 @@ def _video_worker(job_id: str, aspect: str, variant_key: str, voice_profile: str
         job = get_job(job_id)
         if not job or job.get("status") != "done":
             raise RuntimeError("İş tamamlanmadan video üretilemez.")
-        data = job.get("result") or {}
+        data = dict(job.get("result") or {})
+        data["price"] = (job.get("input") or {}).get("price") or ""
+        assets_dir = DATA_DIR / "jobs" / job_id / "assets"
         meta = mpt_video.generate(
             job_id,
             data,
@@ -1007,6 +1026,12 @@ def _video_worker(job_id: str, aspect: str, variant_key: str, voice_profile: str
             voice_profile_name=voice_profile_name,
             engine=engine,
         )
+        if engine == "brand":
+            brand = brand_profile(job.get("owner") or "")
+            if not brand.get("ready"):
+                raise RuntimeError("Marka profili tamamlanmamış: açılış, kapanış ve WhatsApp gerekli.")
+            composed = brand_video.compose(assets_dir / meta["file"], brand, data, aspect, assets_dir)
+            meta.update(composed)
         job = get_job(job_id)
         result = job.get("result") or {}
         variants = video_variants(result)
@@ -1230,6 +1255,138 @@ def logout(request: Request):
     return response
 
 
+BRAND_DIR = DATA_DIR / "brands"
+BRAND_CLIP_FIELDS = ("opening_1", "opening_2", "closing_1", "closing_2")
+
+
+def _brand_dir(username: str) -> Path:
+    safe = re.sub(r"[^a-z0-9._-]+", "_", (username or "").lower()).strip("._-") or "user"
+    path = BRAND_DIR / safe
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def brand_profile(username: str) -> dict[str, Any]:
+    with conn() as database:
+        row = database.execute("SELECT * FROM brand_profiles WHERE username = ?", (username,)).fetchone()
+    item = dict(row) if row else {}
+    directory = _brand_dir(username)
+    for field in (*BRAND_CLIP_FIELDS, "logo"):
+        name = str(item.get(field) or "")
+        if name and (directory / name).is_file():
+            item[field] = name
+        else:
+            item[field] = ""
+    item["opening"] = item.get("opening_1") or item.get("opening_2") or ""
+    item["closing"] = item.get("closing_1") or item.get("closing_2") or ""
+    item["ready"] = bool(item["opening"] and item["closing"] and item.get("whatsapp"))
+    item["directory"] = str(directory)
+    return item
+
+
+def brand_file_path(username: str, field: str) -> Path | None:
+    allowed = set(BRAND_CLIP_FIELDS) | {"opening", "closing", "logo"}
+    if field not in allowed:
+        return None
+    profile = brand_profile(username)
+    name = str(profile.get(field) or "")
+    if not name:
+        return None
+    path = Path(profile["directory"]) / name
+    return path if path.is_file() else None
+
+
+def _video_duration(raw: bytes) -> float | None:
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", "pipe:0"],
+            input=raw,
+            capture_output=True,
+            timeout=20,
+        )
+        if result.returncode == 0:
+            return float((result.stdout or b"0").decode().strip())
+    except Exception:
+        pass
+    return None
+
+
+def _video_has_audio(path: Path) -> bool:
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        return "audio" in (result.stdout or "").lower()
+    except Exception:
+        return False
+
+
+@app.get("/profile/brand/file/{field}")
+def profile_brand_file(field: str, user: dict[str, Any] = Depends(require_auth)):
+    path = brand_file_path(user["username"], field)
+    if not path:
+        raise HTTPException(status_code=404, detail="Marka dosyası bulunamadı.")
+    return FileResponse(path)
+
+
+@app.post("/profile/brand")
+async def profile_brand_update(
+    user: dict[str, Any] = Depends(require_auth),
+    opening_1: Optional[UploadFile] = File(None),
+    opening_2: Optional[UploadFile] = File(None),
+    closing_1: Optional[UploadFile] = File(None),
+    closing_2: Optional[UploadFile] = File(None),
+    logo: Optional[UploadFile] = File(None),
+    whatsapp: str = Form(""),
+):
+    directory = _brand_dir(user["username"])
+    profile = brand_profile(user["username"])
+    uploads: dict[str, str] = {}
+    for field, upload in (("opening_1", opening_1), ("opening_2", opening_2), ("closing_1", closing_1), ("closing_2", closing_2)):
+        if not upload or not upload.filename:
+            continue
+        raw = await upload.read()
+        if not raw:
+            continue
+        duration = _video_duration(raw)
+        if duration is None or duration < 5 or duration > 20:
+            return RedirectResponse("/profile?error=M%C3%BC%C5%9Fteri%20klipleri%205%E2%80%9320%20saniye%20olmal%C4%B1", status_code=303)
+        name = f"{field}{Path(upload.filename).suffix.lower() or '.mp4'}"
+        target = directory / name
+        target.write_bytes(raw)
+        if not _video_has_audio(target):
+            target.unlink(missing_ok=True)
+            return RedirectResponse("/profile?error=M%C3%BC%C5%9Fteri%20kliplerinde%20ses%20olmal%C4%B1", status_code=303)
+        uploads[field] = name
+    if logo and logo.filename:
+        raw = await logo.read()
+        if raw:
+            try:
+                with Image.open(BytesIO(raw)) as image:
+                    image.convert("RGBA").save(directory / "logo.png", "PNG")
+                uploads["logo"] = "logo.png"
+            except Exception:
+                return RedirectResponse("/profile?error=Logo%20PNG%2FJPEG%20olarak%20okunamad%C4%B1", status_code=303)
+    fields = {**profile, **uploads}
+    with conn() as database:
+        database.execute(
+            "INSERT INTO brand_profiles (username, opening_1, opening_2, closing_1, closing_2, logo, whatsapp, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(username) DO UPDATE SET opening_1=excluded.opening_1, opening_2=excluded.opening_2, "
+            "closing_1=excluded.closing_1, closing_2=excluded.closing_2, logo=excluded.logo, "
+            "whatsapp=excluded.whatsapp, updated_at=excluded.updated_at",
+            (
+                user["username"], fields.get("opening_1") or None, fields.get("opening_2") or None,
+                fields.get("closing_1") or None, fields.get("closing_2") or None,
+                fields.get("logo") or None, (whatsapp or fields.get("whatsapp") or "").strip()[:40], now(),
+            ),
+        )
+    return RedirectResponse("/profile?saved=1#marka", status_code=303)
+
+
 @app.get("/profile", response_class=HTMLResponse)
 def profile_page(
     request: Request,
@@ -1247,6 +1404,7 @@ def profile_page(
             "profiles": profiles,
             "current_profile": current,
             "assigned_profile_ids": {str(item.get("voice_profile")) for item in list_users() if item.get("voice_profile")},
+            "brand": brand_profile(user["username"]),
             "saved": saved,
             "error": error,
         },
@@ -1709,7 +1867,7 @@ def api_create_video(job_id: str, payload: VideoRequest, user: dict[str, Any] = 
         raise HTTPException(status_code=422, detail="Geçersiz video oranı.")
     if engine not in VIDEO_PROVIDERS:
         raise HTTPException(status_code=422, detail="Geçersiz video motoru.")
-    if engine in {"elevenlabs", "gemini"} and not voice_profiles.elevenlabs_ready():
+    if engine in {"brand", "elevenlabs", "gemini"} and not voice_profiles.elevenlabs_ready():
         raise HTTPException(status_code=422, detail="ElevenLabs API anahtarı veya varsayılan sesi tanımlı değil.")
     if engine == "gemini" and not gemini_script.ready():
         raise HTTPException(status_code=422, detail="GOOGLE_API_KEY tanımlı değil.")
@@ -1720,6 +1878,8 @@ def api_create_video(job_id: str, payload: VideoRequest, user: dict[str, Any] = 
         raise HTTPException(status_code=403, detail="Bu işe erişim yetkiniz yok.")
     if job.get("status") != "done":
         raise HTTPException(status_code=409, detail="Video için işin tamamlanması gerekir.")
+    if engine == "brand" and not brand_profile(job.get("owner") or user["username"]).get("ready"):
+        raise HTTPException(status_code=422, detail="Marka profili tamamlanmamış: açılış, kapanış ve WhatsApp gerekli.")
     variants = video_variants(job.get("result"))
     variant_key = video_variant_key(aspect, engine)
     existing = variants.get(variant_key) or {}
@@ -1840,8 +2000,9 @@ def job_page(request: Request, job_id: str, user: dict[str, Any] = Depends(requi
             "job_voice_name": job_voice_name,
             "elevenlabs_ready": voice_profiles.elevenlabs_ready(),
             "gemini_ready": gemini_script.ready(),
-            "video_engines": ["mpt", "elevenlabs", "gemini"],
-            "video_engine_labels": {"mpt": "MoneyPrinter", "elevenlabs": "ElevenLabs", "gemini": "Gemini + ElevenLabs"},
+            "brand_ready": brand_profile(job.get("owner") or user["username"]).get("ready"),
+            "video_engines": ["brand", "mpt", "elevenlabs", "gemini"],
+            "video_engine_labels": {"brand": "Marka şablonu", "mpt": "MoneyPrinter", "elevenlabs": "ElevenLabs", "gemini": "Gemini + ElevenLabs"},
             "area_diff": area_diff,
             "report_html": report_html,
             "current_user": user,

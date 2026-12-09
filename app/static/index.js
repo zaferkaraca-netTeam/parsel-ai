@@ -121,6 +121,7 @@ parcelForm.addEventListener("submit", (event) => {
     ada: $("ada").value.trim(),
     parsel: $("parsel").value.trim(),
     building_name: ($("building_name")?.value || "").trim() || undefined,
+    price: ($("price")?.value || "").trim() || undefined,
   };
   if (!payload.mahalle_id || !payload.ada || !payload.parsel) {
     setStatus("İl, ilçe, mahalle, ada ve parsel zorunludur.", "error");
@@ -137,7 +138,7 @@ coordForm.addEventListener("submit", (event) => {
     setStatus("Geçerli enlem ve boylam gir.", "error");
     return;
   }
-  submitJob({ lat, lon, building_name: ($("building_name")?.value || "").trim() || undefined }, coordForm.querySelector("button[type=submit]"));
+  submitJob({ lat, lon, building_name: ($("building_name")?.value || "").trim() || undefined, price: ($("price")?.value || "").trim() || undefined }, coordForm.querySelector("button[type=submit]"));
 });
 
 document.querySelectorAll(".tab").forEach((tab) => {
