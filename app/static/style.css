@@ -656,6 +656,7 @@ html, body { overflow-x: clip; }
 .profile-card-actions input { min-height: 34px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #0a1322; color: var(--text); font: inherit; min-width: 140px; }
 .profile-card-actions button { width: auto; }
 .job-head .primary, .job-head .download { width: auto; flex: 0 0 auto; }
+.job-head-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 .checkbox-label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; text-transform: none; letter-spacing: 0; }
 .profile-card-actions .inline-form { display: inline-flex; align-items: center; gap: 6px; }

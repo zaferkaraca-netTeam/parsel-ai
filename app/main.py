@@ -29,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from .services import brand_video, fx, gemini_script, hepsiemlak, mpt_video, pipeline, render, tkgm, voice_profiles, youtube_oauth, youtube_package
+from .services import brand_video, fx, gemini_script, hepsiemlak, mpt_video, pipeline, render, studio, tkgm, voice_profiles, youtube_oauth, youtube_package
 from .tr_text import tr_title
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -439,6 +439,17 @@ def init_db() -> None:
         for column in ("logo_position", "whatsapp_position"):
             if column not in brand_columns:
                 database.execute(f"ALTER TABLE brand_profiles ADD COLUMN {column} TEXT")
+        database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS studio_shares (
+                token TEXT PRIMARY KEY,
+                owner TEXT,
+                title TEXT,
+                data_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
         database.execute(
             """
             CREATE TABLE IF NOT EXISTS youtube_accounts (
@@ -2210,6 +2221,143 @@ def app_page(request: Request, user: dict[str, Any] = Depends(require_auth)):
         "index.html",
         {"current_user": user, "services": INTEGRATIONS, "google_key": GOOGLE_MAPS_API_KEY},
     )
+
+
+def _studio_payload_from_job(job: dict[str, Any]) -> dict[str, Any] | None:
+    result = job.get("result") or {}
+    if not result:
+        return None
+    parcel = result.get("parcel") or {}
+    geometry = parcel.get("geometry")
+    if not geometry:
+        ring = (result.get("geometry") or {}).get("ring") or []
+        if len(ring) >= 3:
+            geometry = {"type": "Polygon", "coordinates": [ring]}
+    if not geometry:
+        return None
+    display = dict(parcel)
+    title = result.get("building_name") or f"Ada {display.get('ada') or '—'} / Parsel {display.get('parsel') or '—'}"
+    subtitle = " / ".join(str(item) for item in [display.get("il"), display.get("ilce"), display.get("mahalle")] if item)
+    try:
+        data = studio.summarize_geometry(geometry, str(title), "job")
+    except studio.StudioError:
+        return None
+    data["subtitle"] = subtitle
+    data["job_id"] = job.get("id")
+    data["is_share"] = False
+    data["share_token"] = None
+    return data
+
+
+def _studio_job_options(user: dict[str, Any]) -> list[dict[str, Any]]:
+    options = []
+    for item in list_jobs_for(user, limit=120):
+        result = item.get("result") or {}
+        if item.get("status") != "done" or not result.get("parcel", {}).get("geometry"):
+            continue
+        parcel = result.get("parcel") or {}
+        title = result.get("building_name") or f"Ada {parcel.get('ada') or '—'} / Parsel {parcel.get('parsel') or '—'}"
+        place = " / ".join(str(value) for value in [parcel.get("il"), parcel.get("ilce"), parcel.get("mahalle")] if value)
+        options.append({"id": item["id"], "title": title, "place": place, "owner": item.get("owner") or ""})
+    return options[:40]
+
+
+@app.get("/studio", response_class=HTMLResponse)
+def studio_page(
+    request: Request,
+    job: str | None = None,
+    user: dict[str, Any] = Depends(require_auth),
+):
+    studio_data = None
+    error = None
+    if job:
+        item = get_job(job)
+        if not item:
+            error = "İş bulunamadı."
+        elif not can_access(user, item):
+            error = "Bu işe erişim yetkiniz yok."
+        else:
+            studio_data = _studio_payload_from_job(item)
+            if not studio_data:
+                error = "Bu işin parsel geometrisi 3D stüdyo için uygun değil."
+    return templates.TemplateResponse(
+        request,
+        "studio.html",
+        {
+            "current_user": user,
+            "studio_data": studio_data,
+            "jobs": _studio_job_options(user),
+            "selected_job": job or "",
+            "is_share": False,
+            "error": error,
+        },
+    )
+
+
+@app.get("/studio/s/{token}", response_class=HTMLResponse)
+def studio_share_page(request: Request, token: str):
+    with conn() as database:
+        row = database.execute("SELECT * FROM studio_shares WHERE token = ?", (token,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Paylaşım bulunamadı.")
+    try:
+        data = json.loads(row["data_json"])
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Paylaşım okunamadı.") from exc
+    data["is_share"] = True
+    data["share_token"] = token
+    data["job_id"] = None
+    return templates.TemplateResponse(
+        request,
+        "studio.html",
+        {
+            "current_user": _session_user(request),
+            "studio_data": data,
+            "jobs": [],
+            "selected_job": "",
+            "is_share": True,
+            "error": None,
+        },
+    )
+
+
+@app.post("/api/studio/parse")
+async def studio_parse(
+    file: UploadFile = File(...),
+    user: dict[str, Any] = Depends(require_auth),
+):
+    content = await file.read(studio.MAX_UPLOAD_BYTES + 1)
+    try:
+        data = studio.parse_upload(file.filename or "parsel.geojson", content)
+    except studio.StudioError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    data["job_id"] = None
+    data["is_share"] = False
+    data["share_token"] = None
+    return JSONResponse(data)
+
+
+@app.post("/api/studio/share")
+async def studio_share(
+    request: Request,
+    user: dict[str, Any] = Depends(require_auth),
+):
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Geçersiz istek.") from exc
+    try:
+        data = studio.normalize_share(payload if isinstance(payload, dict) else {})
+    except studio.StudioError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    token = secrets.token_urlsafe(12)
+    data.pop("is_share", None)
+    with conn() as database:
+        database.execute(
+            "INSERT INTO studio_shares (token, owner, title, data_json, created_at) VALUES (?, ?, ?, ?, ?)",
+            (token, user["username"], data.get("title") or "Parsel", json.dumps(data, ensure_ascii=False), now()),
+        )
+    return JSONResponse({"token": token, "url": f"{PUBLIC_URL}/studio/s/{token}"})
 
 
 @app.get("/queries", response_class=HTMLResponse)

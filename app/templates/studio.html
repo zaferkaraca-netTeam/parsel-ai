@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ studio_data.title if studio_data else '3D Stüdyo' }} · Parsel AI</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="manifest" href="/static/site.webmanifest">
+  <meta name="theme-color" content="#0a1322">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="/static/style.css?v=20261209l">
+  <link rel="stylesheet" href="/static/studio.css?v=20261216a">
+  {% include "partials/analytics_head.html" %}
+</head>
+<body class="studio-page">
+  <div class="grain"></div>
+  <header class="topbar studio-topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta">
+      {% if current_user %}
+      <span class="user-badge">{{ current_user.display_name or current_user.username }} · {{ current_user.role }}</span>
+      <a class="quiet-link" href="/app">Yeni sorgu</a>
+      <a class="quiet-link" href="/queries">Sorgular</a>
+      <a class="quiet-link" href="/profile">Profil</a>
+      {% if current_user.role == 'admin' %}<a class="quiet-link" href="/users">Kullanıcılar</a> <a class="quiet-link" href="/usage">Kullanım</a>{% endif %}
+      <form method="post" action="/logout" class="inline-form"><button class="quiet-link" type="submit">Çıkış</button></form>
+      {% else %}
+      <a class="quiet-link" href="/login">Giriş yap</a>
+      <a class="primary small-cta" href="/register">Kayıt ol <span>→</span></a>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="studio-shell">
+    {% if error %}<div class="notice error studio-error">{{ error }}</div>{% endif %}
+    <div class="studio-layout">
+      <aside class="studio-sidebar">
+        <section class="studio-card studio-intro">
+          <div class="studio-kicker">{{ 'PAYLAŞILAN 3D PARSEL' if is_share else '3D PARSEL STÜDYOSU' }}</div>
+          <h1 id="studio-title">{{ studio_data.title if studio_data else 'Parselini 3D keşfet' }}</h1>
+          <p id="studio-subtitle">{{ studio_data.subtitle if studio_data and studio_data.subtitle else 'Uydu görüntüsü, yükselti, parsel sınırı ve drone turu.' }}</p>
+
+          {% if not is_share %}
+          {% if jobs %}
+          <label class="studio-field">Kayıtlı sorgudan aç
+            <select id="studio-job-select">
+              <option value="">— Yeni dosya veya sorgu seç —</option>
+              {% for item in jobs %}
+              <option value="{{ item.id }}" {% if selected_job == item.id %}selected{% endif %}>{{ item.title }}{% if item.place %} · {{ item.place }}{% endif %}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% endif %}
+          <form id="studio-upload-form" class="studio-upload-form">
+            <label class="studio-field">GeoJSON / KML / KMZ / GPX / CSV / TXT / DXF yükle
+              <input id="studio-file" name="file" type="file" accept=".geojson,.json,.kml,.kmz,.gpx,.csv,.txt,.dxf" required>
+            </label>
+            <button class="secondary" type="submit">Dosyayı 3D göster</button>
+            <p id="upload-status" class="studio-status" role="status"></p>
+          </form>
+          {% else %}
+          <p class="fineprint" style="margin-top:10px">Bu bağlantı yalnızca bu parselin 3D görünümünü paylaşır.</p>
+          {% endif %}
+
+          <div class="studio-stats">
+            <div><span>Alan</span><strong id="stat-area">{{ ('%.0f'|format(studio_data.area_m2)) ~ ' m²' if studio_data and studio_data.area_m2 else '—' }}</strong></div>
+            <div><span>Çevre</span><strong id="stat-perimeter">{{ '%.0f'|format(studio_data.perimeter_m) ~ ' m' if studio_data and studio_data.perimeter_m else '—' }}</strong></div>
+            <div><span>Köşe</span><strong id="stat-vertices">{{ studio_data.vertex_count if studio_data and studio_data.vertex_count else '—' }}</strong></div>
+            <div><span>Merkez</span><strong id="stat-center" style="font-size:11px">{{ ('%.5f, %.5f'|format(studio_data.center.lat, studio_data.center.lon)) if studio_data and studio_data.center else '—' }}</strong></div>
+          </div>
+        </section>
+
+        <section class="studio-card">
+          <h2>Görünüm</h2>
+          <label class="studio-check"><span>3D arazi + yükselti</span><input id="toggle-terrain" type="checkbox" checked></label>
+          <label class="studio-check"><span>Parsel sınırı</span><input id="toggle-boundary" type="checkbox" checked></label>
+          <label class="studio-check"><span>m² kartı</span><input id="toggle-pin" type="checkbox" checked></label>
+        </section>
+
+        <section class="studio-card">
+          <h2>Sinematik drone turu</h2>
+          <p class="fineprint">Kalkış, yaklaşma ve 360° çevre dönüşüyle parseli havadan sunar.</p>
+          <div class="studio-btn-row">
+            <button id="tour-start" class="primary" type="button">Drone turu</button>
+            <button id="orbit-start" class="secondary" type="button">360° dönüş</button>
+            <button id="tour-stop" class="secondary" type="button">Durdur</button>
+          </div>
+          <div class="studio-btn-row">
+            <button id="focus-btn" class="secondary" type="button">Parsele odaklan</button>
+            <button id="reset-north" class="secondary" type="button">Kuzey</button>
+          </div>
+          <label class="studio-range">Tur hızı <span id="tour-speed-label">1.0x</span>
+            <input id="tour-speed" type="range" min="0.5" max="2.5" step="0.25" value="1">
+          </label>
+          <p id="tour-status" class="studio-status" role="status"></p>
+        </section>
+
+        <section class="studio-card">
+          <h2>Topografya & eğim</h2>
+          <p class="fineprint">3D arazi modelinden parsel çevresindeki yükseklikleri örnekler; yükseklik profili ve yaklaşık eğim üretir.</p>
+          <button id="topo-btn" class="secondary" type="button">Yükseklik & eğim analizi</button>
+          <div id="topo-result" class="studio-topo hidden"></div>
+          <p id="topo-status" class="studio-status" role="status"></p>
+        </section>
+
+        <section class="studio-card">
+          <h2>Paylaş & dışa aktar</h2>
+          <div class="studio-btn-row">
+            <button id="png-btn" class="secondary" type="button">PNG indir</button>
+            {% if not is_share %}<button id="share-btn" class="secondary" type="button">Paylaşım linki</button>{% else %}<button id="copy-link-btn" class="secondary" type="button">Bağlantıyı kopyala</button>{% endif %}
+          </div>
+          <p id="share-status" class="studio-status" role="status"></p>
+          <div id="share-link-wrap"></div>
+          <p class="fineprint" style="margin-top:10px">Paylaşım linki süresizdir; yalnızca bu parselin 3D görünümünü açar.</p>
+        </section>
+
+        <section class="studio-card">
+          <h2>Bu stüdyoda</h2>
+          <p class="fineprint">Uydu + 3D arazi, parsel sınırı, m² kartı, sinematik drone turu, 360° dönüş, yükseklik/eğim profili, PNG ve paylaşım linki.</p>
+        </section>
+      </aside>
+
+      <section class="studio-map-wrap">
+        <div id="studio-map" class="studio-map"></div>
+        <div class="studio-map-overlay">
+          <span class="studio-chip">UYDU + 3D ARAZİ</span>
+          <span class="studio-chip" id="map-mode-chip">—</span>
+        </div>
+        <div class="studio-map-badge"><strong>Parsel AI · 3D Stüdyo</strong><br>Sürükle: döndür · Sağ tık: eğ · Teker: yaklaş</div>
+        {% if not studio_data %}
+        <div id="studio-empty" class="studio-empty-hint">
+          <div>
+            <h2>Parselini 3D keşfet</h2>
+            <p>Soldan kayıtlı bir sorgu seç veya GeoJSON, KML, KMZ, GPX, CSV, TXT, DXF dosyası yükle. Parsel sınırı, m² kartı ve drone turu otomatik hazırlanır.</p>
+          </div>
+        </div>
+        {% endif %}
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <span>Parsel AI · 3D Stüdyo</span>
+    <span>Bilgilendirme amaçlıdır; resmî tapu/imar belgesi değildir. Uydu görüntüleri Esri, yükselti verisi AWS Terrain Tiles kaynaklıdır.</span>
+  </footer>
+
+  <script>
+    window.STUDIO_DATA = {{ (studio_data or {})|tojson }};
+    window.STUDIO_IS_SHARE = {{ is_share|tojson }};
+    window.STUDIO_JOB_ID = {{ (studio_data.job_id if studio_data else none)|tojson }};
+  </script>
+  <script type="module">
+    import * as maplibregl from "https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs";
+    window.maplibregl = maplibregl;
+    const studioScript = document.createElement("script");
+    studioScript.src = "/static/studio.js?v=20261216b";
+    document.head.appendChild(studioScript);
+  </script>
+  {% include "partials/whatsapp_support.html" %}
+</body>
+</html>
