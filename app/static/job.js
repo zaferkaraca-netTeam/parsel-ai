@@ -171,7 +171,7 @@ async function generateVideo(aspect, button, engine = "mpt") {
     const response = await fetch(`/api/jobs/${jobId}/video`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ aspect, engine }),
+      body: JSON.stringify({ aspect, engine, force: button?.dataset.force === "1" }),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));

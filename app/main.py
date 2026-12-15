@@ -29,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from .services import brand_video, fx, gemini_script, mpt_video, pipeline, render, tkgm, voice_profiles
+from .services import brand_video, fx, gemini_script, hepsiemlak, mpt_video, pipeline, render, tkgm, voice_profiles, youtube_oauth, youtube_package
 from .tr_text import tr_title
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -285,6 +285,7 @@ JOB_TIMEOUT = timedelta(minutes=10)
 class VideoRequest(BaseModel):
     aspect: str = "9:16"
     engine: str = "mpt"
+    force: bool = False
 
 
 class JobInput(BaseModel):
@@ -419,8 +420,36 @@ def init_db() -> None:
                 opening_2 TEXT,
                 closing_1 TEXT,
                 closing_2 TEXT,
+                opening_start REAL,
+                opening_end REAL,
+                closing_start REAL,
+                closing_end REAL,
                 logo TEXT,
                 whatsapp TEXT,
+                logo_position TEXT,
+                whatsapp_position TEXT,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        brand_columns = {row["name"] for row in database.execute("PRAGMA table_info(brand_profiles)")}
+        for column in ("opening_start", "opening_end", "closing_start", "closing_end"):
+            if column not in brand_columns:
+                database.execute(f"ALTER TABLE brand_profiles ADD COLUMN {column} REAL")
+        for column in ("logo_position", "whatsapp_position"):
+            if column not in brand_columns:
+                database.execute(f"ALTER TABLE brand_profiles ADD COLUMN {column} TEXT")
+        database.execute(
+            """
+            CREATE TABLE IF NOT EXISTS youtube_accounts (
+                username TEXT PRIMARY KEY,
+                channel_id TEXT,
+                channel_title TEXT,
+                access_token TEXT,
+                refresh_token TEXT,
+                token_expires_at TEXT,
+                scope TEXT,
+                connected_at TEXT,
                 updated_at TEXT NOT NULL
             )
             """
@@ -904,7 +933,7 @@ def create_job(payload: dict[str, Any], owner: str) -> str:
 
 
 def _thumbnail(job_id: str, filename: str) -> str | None:
-    if not filename.lower().endswith(".png"):
+    if not filename.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
         return None
     source = DATA_DIR / "jobs" / job_id / "assets" / filename
     if not source.is_file():
@@ -932,7 +961,12 @@ def asset_urls(job_id: str, result: dict[str, Any] | None) -> list[dict[str, str
         thumb = _thumbnail(job_id, name)
         path = DATA_DIR / "jobs" / job_id / "assets" / name
         version = f"?v={int(path.stat().st_mtime)}" if path.is_file() else ""
-        item = {"name": name, "label": label, "url": f"/jobs/{job_id}/files/{quote(name)}{version}"}
+        item = {
+            "name": name,
+            "label": label,
+            "url": f"/jobs/{job_id}/files/{quote(name)}{version}",
+            "is_image": name.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")),
+        }
         if thumb:
             item["thumb_url"] = thumb
         assets.append(item)
@@ -1048,6 +1082,24 @@ def _video_worker(job_id: str, aspect: str, variant_key: str, voice_profile: str
         data = dict(job.get("result") or {})
         data["price"] = (job.get("input") or {}).get("price") or ""
         assets_dir = DATA_DIR / "jobs" / job_id / "assets"
+        brand = None
+        middle_budget = None
+        if engine == "brand":
+            brand = brand_profile(job.get("owner") or "")
+            if not brand.get("ready"):
+                raise RuntimeError("Marka profili tamamlanmamış: açılış, kapanış ve WhatsApp gerekli.")
+            middle_budget = brand_video.timeline(brand)["middle_budget"]
+            if aspect == "9:16":
+                youtube_package.clear(assets_dir)
+                current = get_job(job_id)
+                current_result = current.get("result") or {}
+                current_assets = current_result.get("assets") or {}
+                if any(name in current_assets for name in youtube_package.PACKAGE_FILES):
+                    for name in youtube_package.PACKAGE_FILES:
+                        current_assets.pop(name, None)
+                    current_result["assets"] = current_assets
+                    set_job(job_id, result=current_result)
+                _rebuild_bundle(job_id)
         meta = mpt_video.generate(
             job_id,
             data,
@@ -1057,6 +1109,8 @@ def _video_worker(job_id: str, aspect: str, variant_key: str, voice_profile: str
             voice_profile=voice_profile,
             voice_profile_name=voice_profile_name,
             engine=engine,
+            brand=brand,
+            middle_budget=middle_budget,
         )
         for usage in meta.get("usage") or []:
             record_usage(job_id, job.get("owner") or "", usage)
@@ -1068,20 +1122,42 @@ def _video_worker(job_id: str, aspect: str, variant_key: str, voice_profile: str
             current_result["local_usage_recorded"] = True
             set_job(job_id, result=current_result)
         if engine == "brand":
-            brand = brand_profile(job.get("owner") or "")
-            if not brand.get("ready"):
-                raise RuntimeError("Marka profili tamamlanmamış: açılış, kapanış ve WhatsApp gerekli.")
-            composed = brand_video.compose(assets_dir / meta["file"], brand, data, aspect, assets_dir)
+            audio_file = meta.get("audio_file")
+            composed = brand_video.compose(
+                assets_dir / meta["file"],
+                brand,
+                data,
+                aspect,
+                assets_dir,
+                middle_audio=Path(audio_file) if audio_file else None,
+            )
+            meta.pop("audio_file", None)
             meta.update(composed)
+            if aspect == "9:16":
+                try:
+                    meta["youtube"] = youtube_package.generate(data, brand, assets_dir, assets_dir)
+                except Exception:
+                    logger.exception("youtube package generation failed for job %s", job_id)
+                    youtube_package.clear(assets_dir)
+                    meta["youtube_error"] = "YouTube paketi oluşturulamadı."
         job = get_job(job_id)
         result = job.get("result") or {}
         variants = video_variants(result)
-        variants[variant_key] = {**(variants.get(variant_key) or {}), **meta, "status": "done", "progress": 100, "error": None, "aspect": aspect}
+        previous = dict(variants.get(variant_key) or {})
+        if engine == "brand" and aspect == "9:16":
+            previous.pop("youtube", None)
+            previous.pop("youtube_error", None)
+            previous.pop("youtube_url", None)
+            previous.pop("youtube_video_id", None)
+            previous.pop("youtube_privacy", None)
+        variants[variant_key] = {**previous, **meta, "status": "done", "progress": 100, "error": None, "aspect": aspect}
         result["video_variants"] = variants
         result.setdefault("assets", {})[meta["file"]] = (
             f"{meta.get('provider') or VIDEO_PROVIDERS.get(engine, 'MoneyPrinterTurbo')} "
             + ("16:9 video" if aspect == "16:9" else "9:16 Shorts")
         )
+        for name, label in (meta.get("youtube") or {}).items():
+            result["assets"][name] = label
         if aspect == "16:9" and engine == "mpt":
             result["video"] = {key: meta.get(key) for key in ("provider", "task_id", "file", "aspect", "width", "height", "duration", "narration")}
         set_job(job_id, result=result)
@@ -1092,7 +1168,6 @@ def _video_worker(job_id: str, aspect: str, variant_key: str, voice_profile: str
     finally:
         with _video_lock:
             _video_running.discard((job_id, variant_key))
-
 
 def reset_interrupted_videos() -> None:
     with conn() as database:
@@ -1425,8 +1500,20 @@ def brand_profile(username: str) -> dict[str, Any]:
             item[field] = ""
     item["opening"] = item.get("opening_1") or item.get("opening_2") or ""
     item["closing"] = item.get("closing_1") or item.get("closing_2") or ""
+    item["logo_position"] = brand_video.normalize_position(item.get("logo_position"), brand_video.DEFAULT_LOGO_POSITION)
+    item["whatsapp_position"] = brand_video.normalize_position(item.get("whatsapp_position"), brand_video.DEFAULT_WHATSAPP_POSITION)
     item["ready"] = bool(item["opening"] and item["closing"] and item.get("whatsapp"))
     item["directory"] = str(directory)
+    for field in ("opening", "closing"):
+        window = None
+        try:
+            window = brand_video.clip_window(item, field)
+        except Exception:
+            pass
+        item[f"{field}_duration"] = window["duration"] if window else 0.0
+        item[f"{field}_start"] = window["start"] if window else 0.0
+        item[f"{field}_end"] = window["end"] if window else 0.0
+        item[f"{field}_trimmed"] = bool(window and window["trimmed"])
     return item
 
 
@@ -1440,6 +1527,72 @@ def brand_file_path(username: str, field: str) -> Path | None:
         return None
     path = Path(profile["directory"]) / name
     return path if path.is_file() else None
+
+
+def youtube_account(username: str) -> dict[str, Any]:
+    with conn() as database:
+        row = database.execute("SELECT * FROM youtube_accounts WHERE username = ?", (username,)).fetchone()
+    return dict(row) if row else {}
+
+
+def youtube_public_account(username: str) -> dict[str, Any]:
+    account = youtube_account(username)
+    if not account:
+        return {}
+    return {
+        "channel_id": account.get("channel_id"),
+        "channel_title": account.get("channel_title"),
+        "connected_at": account.get("connected_at"),
+    }
+
+
+def _youtube_store_account(username: str, token: dict[str, Any], channel: dict[str, str]) -> None:
+    expires = datetime.now(timezone.utc) + timedelta(seconds=max(0, int(token.get("expires_in") or 0) - 30))
+    with conn() as database:
+        existing = database.execute(
+            "SELECT refresh_token FROM youtube_accounts WHERE username = ?", (username,)
+        ).fetchone()
+        refresh = token.get("refresh_token") or (existing["refresh_token"] if existing else None)
+        database.execute(
+            "INSERT INTO youtube_accounts (username, channel_id, channel_title, access_token, refresh_token, "
+            "token_expires_at, scope, connected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(username) DO UPDATE SET channel_id=excluded.channel_id, channel_title=excluded.channel_title, "
+            "access_token=excluded.access_token, refresh_token=excluded.refresh_token, "
+            "token_expires_at=excluded.token_expires_at, scope=excluded.scope, updated_at=excluded.updated_at",
+            (
+                username, channel.get("channel_id") or None, channel.get("channel_title") or None,
+                token.get("access_token") or None, refresh, expires.isoformat(),
+                token.get("scope") or "", now(), now(),
+            ),
+        )
+
+
+def youtube_access_token(username: str) -> str:
+    account = youtube_account(username)
+    if not account:
+        raise RuntimeError("YouTube hesabı bağlı değil.")
+    access = str(account.get("access_token") or "")
+    refresh = str(account.get("refresh_token") or "")
+    expires_raw = str(account.get("token_expires_at") or "")
+    try:
+        expires = datetime.fromisoformat(expires_raw)
+    except ValueError:
+        expires = datetime.min.replace(tzinfo=timezone.utc)
+    if access and expires > datetime.now(timezone.utc) + timedelta(seconds=60):
+        return access
+    if not refresh:
+        raise RuntimeError("YouTube oturumu yenilenemedi; tekrar bağlanın.")
+    token = youtube_oauth.refresh_token(refresh)
+    access = str(token.get("access_token") or "")
+    if not access:
+        raise RuntimeError("YouTube erişim anahtarı alınamadı.")
+    with conn() as database:
+        new_expires = datetime.now(timezone.utc) + timedelta(seconds=max(0, int(token.get("expires_in") or 0) - 30))
+        database.execute(
+            "UPDATE youtube_accounts SET access_token=?, token_expires_at=?, updated_at=? WHERE username=?",
+            (access, new_expires.isoformat(), now(), username),
+        )
+    return access
 
 
 def _video_duration(raw: bytes) -> float | None:
@@ -1494,6 +1647,59 @@ def profile_brand_file(field: str, user: dict[str, Any] = Depends(require_auth))
     return FileResponse(path)
 
 
+@app.get("/profile/youtube/connect")
+def youtube_connect(user: dict[str, Any] = Depends(require_auth)):
+    if not youtube_oauth.configured():
+        return RedirectResponse(
+            f"/profile?youtube_error={quote('YouTube OAuth yapılandırılmamış. Yönetici ayarlarını kontrol edin.')}#youtube",
+            status_code=303,
+        )
+    try:
+        state = youtube_oauth.sign_state(user["username"])
+        return RedirectResponse(youtube_oauth.authorization_url(state), status_code=303)
+    except Exception as exc:
+        return RedirectResponse(f"/profile?youtube_error={quote(str(exc))}#youtube", status_code=303)
+
+
+@app.get("/profile/youtube/callback")
+def youtube_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+):
+    if error:
+        return RedirectResponse(f"/profile?youtube_error={quote(error)}#youtube", status_code=303)
+    try:
+        if not code or not state:
+            raise RuntimeError("YouTube yetkilendirme cevabı eksik.")
+        username = youtube_oauth.verify_state(state)
+        session_user = _session_user(request)
+        if session_user and session_user.get("username") != username:
+            raise RuntimeError("YouTube oturumu bu kullanıcıya ait değil.")
+        token = youtube_oauth.exchange_code(code)
+        access = str(token.get("access_token") or "")
+        if not access:
+            raise RuntimeError("Google erişim anahtarı döndürmedi.")
+        channel = youtube_oauth.channel_info(access)
+        _youtube_store_account(username, token, channel)
+    except Exception as exc:
+        return RedirectResponse(f"/profile?youtube_error={quote(str(exc))}#youtube", status_code=303)
+    return RedirectResponse("/profile?youtube=connected#youtube", status_code=303)
+
+
+@app.post("/profile/youtube/disconnect")
+def youtube_disconnect(user: dict[str, Any] = Depends(require_auth)):
+    account = youtube_account(user["username"])
+    if account:
+        token = str(account.get("refresh_token") or account.get("access_token") or "")
+        if token:
+            youtube_oauth.revoke(token)
+        with conn() as database:
+            database.execute("DELETE FROM youtube_accounts WHERE username = ?", (user["username"],))
+    return RedirectResponse("/profile?youtube=disconnected#youtube", status_code=303)
+
+
 @app.post("/profile/brand")
 async def profile_brand_update(
     user: dict[str, Any] = Depends(require_auth),
@@ -1503,6 +1709,12 @@ async def profile_brand_update(
     closing_2: Optional[UploadFile] = File(None),
     logo: Optional[UploadFile] = File(None),
     whatsapp: str = Form(""),
+    opening_start: str = Form(""),
+    opening_end: str = Form(""),
+    closing_start: str = Form(""),
+    closing_end: str = Form(""),
+    logo_position: str = Form(brand_video.DEFAULT_LOGO_POSITION),
+    whatsapp_position: str = Form(brand_video.DEFAULT_WHATSAPP_POSITION),
 ):
     directory = _brand_dir(user["username"])
     profile = brand_profile(user["username"])
@@ -1533,17 +1745,68 @@ async def profile_brand_update(
             except Exception:
                 return RedirectResponse("/profile?error=Logo%20PNG%2FJPEG%20olarak%20okunamad%C4%B1", status_code=303)
     fields = {**profile, **uploads}
+    trim_values: dict[str, float | None] = {}
+    trim_inputs = {
+        "opening": (opening_start, opening_end),
+        "closing": (closing_start, closing_end),
+    }
+    for category, (raw_start, raw_end) in trim_inputs.items():
+        selected_before = str(profile.get(category) or "")
+        selected_after = str(fields.get(category) or "")
+        selected_changed = selected_after != selected_before or (selected_after and selected_after in uploads.values())
+        if not selected_after or selected_changed:
+            trim_values[f"{category}_start"] = None
+            trim_values[f"{category}_end"] = None
+            continue
+        raw_start = (raw_start or "").strip()
+        raw_end = (raw_end or "").strip()
+        if not raw_start and not raw_end:
+            trim_values[f"{category}_start"] = None
+            trim_values[f"{category}_end"] = None
+            continue
+        try:
+            start = float(raw_start.replace(",", "."))
+            end = float(raw_end.replace(",", "."))
+        except ValueError:
+            return RedirectResponse(
+                f"/profile?error={quote(f'{category} için başlangıç ve bitiş saniyesini birlikte girin.')}#marka",
+                status_code=303,
+            )
+        duration = _probe_seconds(directory / selected_after)
+        if duration is None:
+            return RedirectResponse(
+                f"/profile?error={quote(f'{category} klibi okunamadı.')}#marka",
+                status_code=303,
+            )
+        if start < 0 or end > duration + 0.05 or end - start < 0.5:
+            return RedirectResponse(
+                f"/profile?error={quote(f'{category} aralığı 0–{duration:.1f} sn içinde ve en az 0,5 sn olmalı.')}#marka",
+                status_code=303,
+            )
+        trim_values[f"{category}_start"] = round(start, 3)
+        trim_values[f"{category}_end"] = round(end, 3)
+    fields.update(trim_values)
+    fields["logo_position"] = brand_video.normalize_position(logo_position, brand_video.DEFAULT_LOGO_POSITION)
+    fields["whatsapp_position"] = brand_video.normalize_position(whatsapp_position, brand_video.DEFAULT_WHATSAPP_POSITION)
     with conn() as database:
         database.execute(
-            "INSERT INTO brand_profiles (username, opening_1, opening_2, closing_1, closing_2, logo, whatsapp, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "INSERT INTO brand_profiles (username, opening_1, opening_2, closing_1, closing_2, "
+            "opening_start, opening_end, closing_start, closing_end, logo, whatsapp, "
+            "logo_position, whatsapp_position, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(username) DO UPDATE SET opening_1=excluded.opening_1, opening_2=excluded.opening_2, "
-            "closing_1=excluded.closing_1, closing_2=excluded.closing_2, logo=excluded.logo, "
-            "whatsapp=excluded.whatsapp, updated_at=excluded.updated_at",
+            "closing_1=excluded.closing_1, closing_2=excluded.closing_2, "
+            "opening_start=excluded.opening_start, opening_end=excluded.opening_end, "
+            "closing_start=excluded.closing_start, closing_end=excluded.closing_end, "
+            "logo=excluded.logo, whatsapp=excluded.whatsapp, logo_position=excluded.logo_position, "
+            "whatsapp_position=excluded.whatsapp_position, updated_at=excluded.updated_at",
             (
                 user["username"], fields.get("opening_1") or None, fields.get("opening_2") or None,
                 fields.get("closing_1") or None, fields.get("closing_2") or None,
-                fields.get("logo") or None, (whatsapp or fields.get("whatsapp") or "").strip()[:40], now(),
+                fields.get("opening_start"), fields.get("opening_end"),
+                fields.get("closing_start"), fields.get("closing_end"),
+                fields.get("logo") or None, (whatsapp or fields.get("whatsapp") or "").strip()[:40],
+                fields.get("logo_position"), fields.get("whatsapp_position"), now(),
             ),
         )
     return RedirectResponse("/profile?saved=1#marka", status_code=303)
@@ -1555,6 +1818,8 @@ def profile_page(
     user: dict[str, Any] = Depends(require_auth),
     saved: str | None = None,
     error: str | None = None,
+    youtube: str | None = None,
+    youtube_error: str | None = None,
 ):
     profiles = voice_profile_list()
     current = next((item for item in profiles if item["id"] == user.get("voice_profile")), None)
@@ -1567,10 +1832,16 @@ def profile_page(
             "current_profile": current,
             "assigned_profile_ids": {str(item.get("voice_profile")) for item in list_users() if item.get("voice_profile")},
             "brand": brand_profile(user["username"]),
+            "brand_positions": list(brand_video.BADGE_POSITIONS.items()),
             "usage": with_user_price(usage_summary(None if user.get("role") == "admin" else user["username"]), user),
             "usd_try": fx.usd_try_selling(),
             "saved": saved,
             "error": error,
+            "youtube": youtube,
+            "youtube_error": youtube_error,
+            "youtube_account": youtube_public_account(user["username"]),
+            "youtube_oauth_ready": youtube_oauth.configured(),
+            "youtube_redirect_uri": youtube_oauth.REDIRECT_URI,
         },
     )
 
@@ -1843,7 +2114,9 @@ def sample_context() -> dict[str, Any] | None:
     assets = result.get("assets") or {}
     videos = []
     for aspect in ("16:9", "9:16"):
-        variant = variants.get(aspect) or {}
+        brand_key = f"{aspect}:brand"
+        variant_key = brand_key if (variants.get(brand_key) or {}).get("status") == "done" else aspect
+        variant = variants.get(variant_key) or {}
         filename = str(variant.get("file") or "")
         if variant.get("status") != "done" or not filename:
             continue
@@ -1857,7 +2130,7 @@ def sample_context() -> dict[str, Any] | None:
             poster = f"/sample/files/{quote('video_still.png')}?v={int(still.stat().st_mtime)}"
         videos.append({
             "aspect": aspect,
-            "label": "16:9 tanıtım" if aspect == "16:9" else "9:16 Shorts / Reels",
+            "label": ("16:9 marka tanıtım" if aspect == "16:9" else "9:16 marka Shorts") if variant_key == brand_key else ("16:9 tanıtım" if aspect == "16:9" else "9:16 Shorts / Reels"),
             "url": f"/sample/files/{quote(filename)}?v={version}",
             "poster": poster,
             "duration": variant.get("duration"),
@@ -2047,8 +2320,10 @@ def api_create_video(job_id: str, payload: VideoRequest, user: dict[str, Any] = 
     variants = video_variants(job.get("result"))
     variant_key = video_variant_key(aspect, engine)
     existing = variants.get(variant_key) or {}
-    if existing.get("status") in {"queued", "processing", "done"}:
+    if existing.get("status") in {"queued", "processing"}:
         return {"status": existing.get("status"), "aspect": aspect, "engine": engine, "video": existing}
+    if existing.get("status") == "done" and not payload.force:
+        return {"status": "done", "aspect": aspect, "engine": engine, "video": existing}
     key = (job_id, variant_key)
     with _video_lock:
         if key in _video_running:
@@ -2077,6 +2352,20 @@ def api_create_video(job_id: str, payload: VideoRequest, user: dict[str, Any] = 
     return {"status": "queued", "aspect": aspect, "engine": engine}
 
 
+@app.post("/jobs/{job_id}/regenerate")
+def regenerate_job_video(
+    job_id: str,
+    aspect: str = Form("16:9"),
+    engine: str = Form("mpt"),
+    user: dict[str, Any] = Depends(require_auth),
+):
+    try:
+        api_create_video(job_id, VideoRequest(aspect=aspect, engine=engine, force=True), user)
+    except HTTPException as exc:
+        return RedirectResponse(f"/queries?regen_error={quote(str(exc.detail))}", status_code=303)
+    return RedirectResponse(f"/jobs/{job_id}", status_code=303)
+
+
 @app.get("/api/jobs/{job_id}")
 def api_job(job_id: str, user: dict[str, Any] = Depends(require_auth)):
     job = get_job(job_id)
@@ -2100,8 +2389,71 @@ def api_job(job_id: str, user: dict[str, Any] = Depends(require_auth)):
     }
 
 
+@app.post("/jobs/{job_id}/market-research")
+def job_market_research(
+    job_id: str,
+    user: dict[str, Any] = Depends(require_auth),
+):
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="İş bulunamadı.")
+    if not can_access(user, job):
+        raise HTTPException(status_code=403, detail="Bu işe erişim yetkiniz yok.")
+    result = job.get("result") or {}
+    data = dict(result)
+    data["price"] = (job.get("input") or {}).get("price") or ""
+    try:
+        research = hepsiemlak.search(data)
+    except Exception as exc:
+        return RedirectResponse(f"/jobs/{job_id}?market_error={quote(str(exc))}#market", status_code=303)
+    result["market_research"] = research
+    set_job(job_id, result=result)
+    return RedirectResponse(f"/jobs/{job_id}?market=saved#market", status_code=303)
+
+
+@app.post("/jobs/{job_id}/agent-summary")
+def job_agent_summary(
+    job_id: str,
+    summary: str = Form(""),
+    user: dict[str, Any] = Depends(require_auth),
+):
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="İş bulunamadı.")
+    if not can_access(user, job):
+        raise HTTPException(status_code=403, detail="Bu işe erişim yetkiniz yok.")
+    text = (summary or "").strip()
+    if not text:
+        return RedirectResponse(f"/jobs/{job_id}?summary_error={quote('Ajan özeti boş olamaz.')}#summary", status_code=303)
+    result = job.get("result") or {}
+    agent = result.setdefault("agent", {})
+    agent["summary"] = text[:4000]
+    agent["summary_edited"] = True
+    agent["summary_edited_at"] = now()
+    agent["summary_edited_by"] = user["username"]
+    result["agent"] = agent
+    set_job(job_id, result=result)
+    job_dir = DATA_DIR / "jobs" / job_id
+    (job_dir / "data.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    render.write_report(job_dir / "report.md", result)
+    _rebuild_bundle(job_id)
+    return RedirectResponse(f"/jobs/{job_id}?summary=saved#summary", status_code=303)
+
+
 @app.get("/jobs/{job_id}", response_class=HTMLResponse)
-def job_page(request: Request, job_id: str, user: dict[str, Any] = Depends(require_auth)):
+def job_page(
+    request: Request,
+    job_id: str,
+    user: dict[str, Any] = Depends(require_auth),
+    youtube: str | None = None,
+    youtube_error: str | None = None,
+    asset_status: str | None = None,
+    asset_error: str | None = None,
+    summary: str | None = None,
+    summary_error: str | None = None,
+    market: str | None = None,
+    market_error: str | None = None,
+):
     job = get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="İş bulunamadı.")
@@ -2177,8 +2529,77 @@ def job_page(request: Request, job_id: str, user: dict[str, Any] = Depends(requi
             "google_key": GOOGLE_MAPS_API_KEY,
             "user_error": error_user_message(raw_error),
             "raw_error": raw_error,
+            "youtube_account": youtube_public_account(user["username"]),
+            "youtube_oauth_ready": youtube_oauth.configured(),
+            "youtube": youtube,
+            "youtube_error": youtube_error,
+            "asset_status": asset_status,
+            "asset_error": asset_error,
+            "summary": summary,
+            "summary_error": summary_error,
+            "market": market,
+            "market_error": market_error,
+            "market_research": (result or {}).get("market_research"),
+            "hepsiemlak_ready": hepsiemlak.configured(),
         },
     )
+
+
+@app.post("/jobs/{job_id}/youtube")
+def youtube_publish(
+    job_id: str,
+    privacy: str = Form("public"),
+    user: dict[str, Any] = Depends(require_auth),
+):
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="İş bulunamadı.")
+    if not can_access(user, job):
+        raise HTTPException(status_code=403, detail="Bu işe erişim yetkiniz yok.")
+    result = job.get("result") or {}
+    variants = video_variants(result)
+    variant_key = "9:16:brand"
+    variant = variants.get(variant_key) or {}
+    if variant.get("status") != "done" or not variant.get("file"):
+        return RedirectResponse(f"/jobs/{job_id}?youtube_error={quote('Önce 9:16 marka videosunu üretin.')}#youtube-package", status_code=303)
+    assets_dir = DATA_DIR / "jobs" / job_id / "assets"
+    video_path = assets_dir / str(variant.get("file"))
+    title_path = assets_dir / "youtube_title.txt"
+    description_path = assets_dir / "youtube_description.txt"
+    if not video_path.is_file() or not title_path.is_file() or not description_path.is_file():
+        return RedirectResponse(f"/jobs/{job_id}?youtube_error={quote('YouTube paketi eksik; videoyu yeniden üretin.')}#youtube-package", status_code=303)
+    if privacy not in {"private", "unlisted", "public"}:
+        privacy = "public"
+    try:
+        data = dict(result)
+        data["price"] = (job.get("input") or {}).get("price") or ""
+        title = title_path.read_text(encoding="utf-8").strip()
+        description = description_path.read_text(encoding="utf-8").strip()
+        hashtags = youtube_package.hashtags(data)
+        hashtag_line = " ".join(hashtags)
+        if hashtag_line and "#Shorts" not in description:
+            description = f"{description}\n\n{hashtag_line}"
+        token = youtube_access_token(user["username"])
+        uploaded = youtube_oauth.upload_video(
+            token,
+            video_path,
+            title,
+            description,
+            privacy,
+            tags=youtube_package.tags(data),
+            cover_path=assets_dir / "cover.jpg",
+        )
+    except Exception as exc:
+        return RedirectResponse(f"/jobs/{job_id}?youtube_error={quote(str(exc))}#youtube-package", status_code=303)
+    uploaded["published_at"] = now()
+    uploaded["published_by"] = user["username"]
+    result.setdefault("youtube_uploads", []).append(uploaded)
+    variant["youtube_url"] = uploaded["url"]
+    variant["youtube_video_id"] = uploaded["video_id"]
+    variant["youtube_privacy"] = uploaded["privacy_status"]
+    result["video_variants"] = variants
+    set_job(job_id, result=result)
+    return RedirectResponse(f"/jobs/{job_id}?youtube=published#youtube-package", status_code=303)
 
 
 @app.post("/jobs/{job_id}/retry")
@@ -2264,6 +2685,88 @@ def public_video_file(job_id: str, filename: str):
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Video bulunamadı.")
     return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.post("/jobs/{job_id}/assets")
+async def job_asset_upload(
+    job_id: str,
+    files: list[UploadFile] = File(...),
+    user: dict[str, Any] = Depends(require_auth),
+):
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="İş bulunamadı.")
+    if not can_access(user, job):
+        raise HTTPException(status_code=403, detail="Bu işe erişim yetkiniz yok.")
+    assets_dir = DATA_DIR / "jobs" / job_id / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    prepared: list[tuple[str, str, bytes]] = []
+    for upload in files:
+        if not upload or not upload.filename:
+            continue
+        raw = await upload.read()
+        if not raw or len(raw) > 25 * 1024 * 1024:
+            return RedirectResponse(f"/jobs/{job_id}?asset_error={quote('Görsel 25 MB sınırını aşıyor.')}#assets", status_code=303)
+        suffix = Path(upload.filename).suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+            return RedirectResponse(f"/jobs/{job_id}?asset_error={quote('Yalnızca PNG, JPEG veya WEBP yükleyin.')}#assets", status_code=303)
+        try:
+            with Image.open(BytesIO(raw)) as image:
+                image.verify()
+        except Exception:
+            return RedirectResponse(f"/jobs/{job_id}?asset_error={quote('Dosya geçerli bir görsel değil.')}#assets", status_code=303)
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(upload.filename).stem).strip("._-")[:50] or "gorsel"
+        name = f"upload_{uuid.uuid4().hex[:10]}_{stem}{suffix}"
+        prepared.append((name, f"Yüklenen görsel · {Path(upload.filename).stem[:60]}", raw))
+    if not prepared:
+        return RedirectResponse(f"/jobs/{job_id}?asset_error={quote('Yüklenecek görsel seçilmedi.')}#assets", status_code=303)
+    with conn() as database:
+        row = database.execute("SELECT result_json FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        result = json.loads(row["result_json"]) if row and row["result_json"] else {}
+        assets = result.setdefault("assets", {})
+        for name, label, raw in prepared:
+            (assets_dir / name).write_bytes(raw)
+            assets[name] = label
+        database.execute(
+            "UPDATE jobs SET result_json = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(result, ensure_ascii=False), now(), job_id),
+        )
+    _rebuild_bundle(job_id)
+    return RedirectResponse(f"/jobs/{job_id}?asset_status=uploaded#assets", status_code=303)
+
+
+@app.post("/jobs/{job_id}/assets/{filename}/delete")
+def job_asset_delete(
+    job_id: str,
+    filename: str,
+    user: dict[str, Any] = Depends(require_auth),
+):
+    if Path(filename).name != filename:
+        raise HTTPException(status_code=400, detail="Geçersiz dosya.")
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="İş bulunamadı.")
+    if not can_access(user, job):
+        raise HTTPException(status_code=403, detail="Bu işe erişim yetkiniz yok.")
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+        raise HTTPException(status_code=400, detail="Yalnızca görseller silinebilir.")
+    assets_dir = DATA_DIR / "jobs" / job_id / "assets"
+    target = assets_dir / filename
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Görsel bulunamadı.")
+    target.unlink(missing_ok=True)
+    (DATA_DIR / "jobs" / job_id / "thumbs" / f"{Path(filename).stem}.webp").unlink(missing_ok=True)
+    with conn() as database:
+        row = database.execute("SELECT result_json FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        result = json.loads(row["result_json"]) if row and row["result_json"] else {}
+        (result.setdefault("assets", {})).pop(filename, None)
+        database.execute(
+            "UPDATE jobs SET result_json = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(result, ensure_ascii=False), now(), job_id),
+        )
+    _rebuild_bundle(job_id)
+    return RedirectResponse(f"/jobs/{job_id}?asset_status=deleted#assets", status_code=303)
 
 
 @app.get("/jobs/{job_id}/files/{filename}")

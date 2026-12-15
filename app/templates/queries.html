@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261206l">
+<link rel="stylesheet" href="/static/style.css?v=20261209e">
   {% include "partials/analytics_head.html" %}
 </head>
 <body>
@@ -74,11 +74,23 @@
           <div class="query-meta"><span class="status-dot {{ item.status }}"></span><span class="status-badge {{ item.status }}">{{ status_labels.get(item.status, item.status) }}</span>{% if item.input and item.input.source == 'hermes' %}<span class="pill">Hermes</span>{% endif %}</div>
           <div class="query-owner">{{ item.owner or '—' }}</div>
           <div class="query-date">{{ item.created_at[:16].replace('T', ' ') }}</div>
-          {% if current_user.role == 'admin' %}
-          <form method="post" action="/jobs/{{ item.id }}/delete" class="query-delete" onsubmit="return confirm('Bu sorguyu silmek istediğinize emin misiniz?');">
-            <button class="quiet-link" type="submit" title="Sorguyu sil">Sil</button>
-          </form>
-          {% endif %}
+          {% set variants = (item.result or {}).get('video_variants', {}) %}
+          <div class="query-actions">
+            {% if item.status == 'done' %}
+            <form method="post" action="/jobs/{{ item.id }}/regenerate" class="query-regen" title="Yeni bir video üret">
+              <select name="aspect" aria-label="Video oranı">
+                <option value="16:9">16:9</option>
+                <option value="9:16">9:16</option>
+              </select>
+              <button type="submit">{{ 'Yeniden üret' if variants else 'Video üret' }}</button>
+            </form>
+            {% endif %}
+            {% if current_user.role == 'admin' %}
+            <form method="post" action="/jobs/{{ item.id }}/delete" class="query-delete" onsubmit="return confirm('Bu sorguyu silmek istediğinize emin misiniz?');">
+              <button class="quiet-link" type="submit" title="Sorguyu sil">Sil</button>
+            </form>
+            {% endif %}
+          </div>
         </div>
         {% endfor %}
       </div>

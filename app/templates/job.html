@@ -3,6 +3,11 @@
   <span class="video-engine-name">{{ video_engine_labels[engine] }}</span>
   {% if v.status == 'done' %}
   <a class="quiet-link" href="/jobs/{{ job.id }}/download/{{ v.file }}" download>MP4 ↓</a>
+  <button class="secondary video-generate" data-aspect="{{ aspect }}" data-engine="{{ engine }}" data-variant="{{ variant_key }}" data-force="1"{% if engine == 'brand' and not brand_ready %} disabled title="Önce marka profilini tamamlayın"{% endif %}{% if engine == 'elevenlabs' and not elevenlabs_ready %} disabled title="ElevenLabs API anahtarı tanımlı değil"{% endif %}{% if engine == 'gemini' and not gemini_ready %} disabled title="GOOGLE_API_KEY tanımlı değil"{% endif %}>Yeniden üret</button>
+  <div class="video-progress-box hidden" data-video-box="{{ variant_key }}">
+    <div class="video-progress-top"><span data-video-stage="{{ variant_key }}">Kuyruğa alındı</span><b data-video-state="{{ variant_key }}">0%</b></div>
+    <div class="video-progress-track"><i data-video-bar="{{ variant_key }}" style="width: 0%"></i></div>
+  </div>
   {% elif v.status in ['queued', 'processing'] %}
   <div class="video-progress-box" data-video-box="{{ variant_key }}">
     <div class="video-progress-top"><span data-video-stage="{{ variant_key }}">{{ v.message or 'Video işleniyor' }}</span><b data-video-state="{{ variant_key }}">{{ v.progress or 0 }}%</b></div>
@@ -30,7 +35,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261209d">
+<link rel="stylesheet" href="/static/style.css?v=20261209l">
   {% include "partials/analytics_head.html" %}
 </head>
 <body>
@@ -176,6 +181,37 @@
     {% endif %}
     {% endfor %}
 
+    {% set yt = (variants.get('9:16:brand') or {}).get('youtube') or {} %}
+    {% if yt %}
+    <section class="panel youtube-package" id="youtube-package">
+      <div class="panel-head">
+        <div><h2>YouTube yayın paketi</h2><p>9:16 marka videosu için başlık, açıklama ve kapak hazır.</p></div>
+        <span class="pill">9:16 · marka</span>
+      </div>
+      <div class="youtube-package-grid">
+        <a class="asset-card" href="/jobs/{{ job.id }}/files/youtube_title.txt" target="_blank" rel="noopener"><div class="file-tile">TXT</div><div><strong>YouTube başlığı</strong><small>youtube_title.txt</small></div></a>
+        <a class="asset-card" href="/jobs/{{ job.id }}/files/youtube_description.txt" target="_blank" rel="noopener"><div class="file-tile">TXT</div><div><strong>YouTube açıklaması</strong><small>youtube_description.txt</small></div></a>
+        <a class="asset-card" href="/jobs/{{ job.id }}/files/cover.jpg" target="_blank" rel="noopener"><img src="/jobs/{{ job.id }}/files/cover.jpg" alt="YouTube kapak görseli" loading="lazy"><div><strong>YouTube kapak görseli</strong><small>cover.jpg</small></div></a>
+        <a class="asset-card" href="/jobs/{{ job.id }}/download/bundle.zip" download><div class="file-tile">ZIP</div><div><strong>YouTube paketi</strong><small>Tüm dosyaları ZIP olarak indir</small></div></a>
+      </div>
+      {% if youtube == 'published' %}<div class="notice success">Video YouTube’a yüklendi.</div>{% endif %}
+      {% if youtube_error %}<div class="notice error">{{ youtube_error }}</div>{% endif %}
+      {% set yt_brand = variants.get('9:16:brand') or {} %}
+      {% if yt_brand.get('youtube_url') %}
+      <p class="youtube-published">Yayınlanan video: <a href="{{ yt_brand.get('youtube_url') }}" target="_blank" rel="noopener">{{ yt_brand.get('youtube_url') }}</a>{% if yt_brand.get('youtube_privacy') %} · {{ yt_brand.get('youtube_privacy') }}{% endif %}</p>
+      {% endif %}
+      {% if youtube_account %}
+      <form method="post" action="/jobs/{{ job.id }}/youtube" class="youtube-publish-form" onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='YouTube’a yükleniyor…';">
+        <input type="hidden" name="privacy" value="public">
+        <button class="primary" type="submit">YouTube’a yükle <span>→</span></button>
+      </form>
+      <p class="fineprint">Tek tıkla herkese açık yüklenir. Başlık, açıklama, hashtag’ler, kapak ve 9:16 marka videosu otomatik kullanılır. Public yükleme için kanalın doğrulanmış olması gerekir.</p>
+      {% else %}
+      <p class="fineprint">YouTube’a yüklemek için önce <a href="/profile#youtube">profilinden kanalını bağla</a>.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
     <section class="content-grid">
       <div class="panel map-panel">
         <div class="panel-head compact">
@@ -192,12 +228,18 @@
         </div>
       </div>
 
-      <aside class="panel report-panel">
+      <aside class="panel report-panel" id="summary">
         <div class="panel-head compact">
           <h2>Ajan özeti</h2>
           <span class="pill">{{ result.agent.generated_by or 'ajan' }}</span>
         </div>
-        <p class="agent-summary">{{ result.agent.summary }}</p>
+        {% if summary == 'saved' %}<div class="notice success">Ajan özeti kaydedildi.</div>{% endif %}
+        {% if summary_error %}<div class="notice error">{{ summary_error }}</div>{% endif %}
+        <form method="post" action="/jobs/{{ job.id }}/agent-summary" class="agent-summary-form">
+          <textarea name="summary" rows="6" maxlength="4000" required>{{ result.agent.summary }}</textarea>
+          <button class="secondary" type="submit">Özeti kaydet</button>
+        </form>
+        <p class="fineprint">Bu özet raporda ve yeni video anlatımında kullanılır. Kaydettikten sonra videoyu yeniden üret.</p>
         <div class="mini-list">
           <div><span>Rakım</span><strong>{{ result.location.elevation or '—' }} m</strong></div>
           {% if result.nearby_places %}<div><span>Yakın yer</span><strong>{{ result.nearby_places|length }}</strong></div>{% endif %}
@@ -206,23 +248,75 @@
       </aside>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="market">
+      <div class="panel-head">
+        <div><h2>Piyasa araştırması</h2><p>Hepsiemlak konut ilanlarından ilçe karşılaştırması. Arsa/parsel fiyatı değildir.</p></div>
+        <span class="pill">Hepsiemlak · 3. taraf API</span>
+      </div>
+      {% if market == 'saved' %}<div class="notice success">Piyasa araştırması güncellendi.</div>{% endif %}
+      {% if market_error %}<div class="notice error">{{ market_error }}</div>{% endif %}
+      {% if hepsiemlak_ready %}
+      <form method="post" action="/jobs/{{ job.id }}/market-research" class="market-form">
+        <button class="secondary" type="submit">{{ 'Araştırmayı yenile' if market_research else 'Hepsiemlak’ta ara' }}</button>
+      </form>
+      {% else %}
+      <p class="notice error">Hepsiemlak API anahtarı yapılandırılmadı.</p>
+      {% endif %}
+      {% if market_research %}
+      {% set ms = market_research.stats %}
+      <div class="market-stats">
+        <div><span>Eşleşen / taranan</span><strong>{{ market_research.matched }} / {{ market_research.scanned }}</strong></div>
+        <div><span>Medyan fiyat</span><strong>{{ format_tl(ms.median) if ms.median else '—' }}</strong></div>
+        <div><span>Medyan m²</span><strong>{{ format_tl(ms.median_m2) if ms.median_m2 else '—' }}</strong></div>
+        <div><span>Aralık</span><strong>{{ format_tl(ms.min) if ms.min else '—' }} – {{ format_tl(ms.max) if ms.max else '—' }}</strong></div>
+      </div>
+      {% if market_research.rows %}
+      <div class="market-list">
+        {% for row in market_research.rows %}
+        <a href="{{ row.listingUrl or row.url }}" target="_blank" rel="noopener" class="market-row">
+          <div><strong>{{ row.title or 'İlan' }}</strong><small>{{ row.county or '—' }} / {{ row.district or '—' }}{% if row.distance_km is not none %} · {{ '%.1f'|format(row.distance_km) }} km{% endif %}</small></div>
+          <div class="market-row-price"><strong>{{ format_tl(row.price) }}</strong><small>{% if row.floorSize %}{{ row.floorSize|round(0) }} m²{% if row.price_per_m2 %} · {{ format_tl(row.price_per_m2) }}/m²{% endif %}{% else %}—{% endif %}</small></div>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="fineprint">İlk sonuçlarda {{ market_research.county or 'bu ilçe' }} için eşleşme bulunamadı. Hepsiemlak API’si ilçe filtresini uygulamıyor; sonuçlar ilk il sayfasından süzülüyor.</p>
+      {% endif %}
+      <p class="fineprint">{{ market_research.note }} · Güncelleme: {{ market_research.fetched_at[:16].replace('T', ' ') }}</p>
+      {% endif %}
+    </section>
+
+    <section class="panel" id="assets">
       <div class="panel-head">
         <div><h2>Görsel üretim paketi</h2><p>Video kurgusunda doğrudan kullanılabilir dosyalar.</p></div>
         <a class="quiet-link" href="/jobs/{{ job.id }}/download/report.md">Raporu aç</a>
       </div>
+      {% if asset_status == 'uploaded' %}<div class="notice success">Görsel(ler) yüklendi.</div>{% endif %}
+      {% if asset_status == 'deleted' %}<div class="notice success">Görsel silindi.</div>{% endif %}
+      {% if asset_error %}<div class="notice error">{{ asset_error }}</div>{% endif %}
+      <form method="post" action="/jobs/{{ job.id }}/assets" enctype="multipart/form-data" class="asset-upload">
+        <label>Yeni görsel ekle <input name="files" type="file" accept="image/png,image/jpeg,image/webp" multiple required></label>
+        <button class="secondary" type="submit">Görsel yükle</button>
+      </form>
       <div class="asset-grid">
         {% for asset in assets if not asset.name.endswith('.mp4') %}
-        <a class="asset-card" href="{{ asset.url }}" target="_blank" rel="noopener">
-          {% if asset.name.endswith('.mp4') %}
-          <video src="{{ asset.url }}" controls muted loop preload="metadata"></video>
-          {% elif asset.name.endswith('.png') %}
-          <img src="{{ asset.thumb_url or asset.url }}" alt="{{ asset.label }}" loading="lazy">
-          {% else %}
-          <div class="file-tile">SVG</div>
+        <div class="asset-card-shell">
+          <a class="asset-card" href="{{ asset.url }}" target="_blank" rel="noopener">
+            {% if asset.name.endswith('.mp4') %}
+            <video src="{{ asset.url }}" controls muted loop preload="metadata"></video>
+            {% elif asset.is_image %}
+            <img src="{{ asset.thumb_url or asset.url }}" alt="{{ asset.label }}" loading="lazy">
+            {% else %}
+            <div class="file-tile">DOSYA</div>
+            {% endif %}
+            <div><strong>{{ asset.label }}</strong><small>{{ asset.name }}</small></div>
+          </a>
+          {% if asset.is_image %}
+          <form method="post" action="/jobs/{{ job.id }}/assets/{{ asset.name|urlencode }}/delete" class="asset-delete" onsubmit="return confirm('Bu görseli silmek istediğinize emin misiniz?');">
+            <button type="submit" title="Görseli sil">Sil</button>
+          </form>
           {% endif %}
-          <div><strong>{{ asset.label }}</strong><small>{{ asset.name }}</small></div>
-        </a>
+        </div>
         {% endfor %}
       </div>
     </section>
@@ -271,7 +365,7 @@
   {% else %}
   <script>window.PARSEL_JOB_ID = {{ job.id | tojson }};</script>
   {% endif %}
-  <script src="/static/job.js?v=20261209a"></script>
+  <script src="/static/job.js?v=20261209b"></script>
   {% if result %}
   <script src="https://maps.googleapis.com/maps/api/js?key={{ google_key }}&language=tr&region=TR&callback=initParcelMap" async defer></script>
   {% endif %}

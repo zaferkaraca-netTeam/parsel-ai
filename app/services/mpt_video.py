@@ -48,7 +48,22 @@ def _area_text(value: Any) -> str:
         return str(value)
 
 
+def _edited_summary(data: dict[str, Any]) -> str:
+    agent = data.get("agent") or {}
+    if not agent.get("summary_edited"):
+        return ""
+    return str(agent.get("summary") or "").strip()
+
+
 def narration(data: dict[str, Any]) -> str:
+    edited = _edited_summary(data)
+    if edited:
+        text = edited.rstrip()
+        if not text.endswith((".", "!", "?")):
+            text += "."
+        if "bilgi amaçlıdır" not in text.casefold():
+            text += " Bu bilgiler bilgi amaçlıdır; resmî imar belgesi yerine geçmez."
+        return text
     parcel = data.get("parcel") or {}
     info = data.get("geometry") or {}
     zoning = data.get("zoning") or data.get("keos") or {}
@@ -82,7 +97,18 @@ def narration(data: dict[str, Any]) -> str:
     return text
 
 
-def brand_narration(data: dict[str, Any]) -> str:
+def brand_narration(data: dict[str, Any], target_seconds: float | None = None, compact: bool = False) -> str:
+    edited = _edited_summary(data)
+    if edited:
+        text = edited.rstrip()
+        if not text.endswith((".", "!", "?")):
+            text += "."
+        price = str(data.get("price") or "").strip()
+        if price and price not in text:
+            text += f" Bu parsel için talep edilen fiyat {price}."
+        if "bilgi amaçlıdır" not in text.casefold():
+            text += " Bu bilgiler bilgi amaçlıdır; resmî imar belgesi yerine geçmez."
+        return text
     parcel = data.get("parcel") or {}
     info = data.get("geometry") or {}
     zoning = data.get("zoning") or data.get("keos") or {}
@@ -90,35 +116,48 @@ def brand_narration(data: dict[str, Any]) -> str:
     area = parcel.get("alan") or info.get("area_m2")
     zoning_area = (zoning.get("parcel") or {}).get("alan_m2")
     building = data.get("building_name")
-    text = (
+    core = (
         f"{building + ' olarak bilinen ' if building else ''}{parcel.get('il')} {parcel.get('ilce')} {parcel.get('mahalle')} mahallesinde, "
         f"{parcel.get('ada')} ada {parcel.get('parsel')} parsel. "
-        f"TKGM kaydına göre yaklaşık {_area_text(area)} metrekare. "
-        "Uydu görüntüsünde parsel sınırlarını ve çevresini birlikte görüyoruz. "
-        "Sokak ve çevre görünümü ile parsel planı da videoda yer alıyor. "
+        f"TKGM kaydına göre yaklaşık {_area_text(area)} metrekare."
     )
+    zoning_text = ""
     if zoning.get("status") == "found" or plan.get("label"):
         source = zoning.get("source") or "Belediye imar kaydı"
-        text += f"{source} kaydında plan fonksiyonu {plan.get('label') or 'okunamadı'} olarak görünüyor"
+        zoning_text = f"{source} kaydında plan fonksiyonu {plan.get('label') or 'okunamadı'} olarak görünüyor"
         floor = plan.get("max_floors")
-        if floor:
-            text += f", maksimum {floor:g} kat"
+        if floor and not compact:
+            zoning_text += f", maksimum {floor:g} kat"
         ratios = []
-        if zoning.get("taks") is not None:
+        if zoning.get("taks") is not None and not compact:
             ratios.append(f"TAKS {zoning['taks']:g}")
-        if zoning.get("kaks") is not None:
+        if zoning.get("kaks") is not None and not compact:
             ratios.append(f"KAKS {zoning['kaks']:g}")
         if ratios:
-            text += ", " + ", ".join(ratios)
-        text += "."
-        if zoning_area:
-            text += f" Belediye imar kaydındaki alan yaklaşık {_area_text(zoning_area)} metrekare."
+            zoning_text += ", " + ", ".join(ratios)
+        zoning_text += "."
+        if zoning_area and not compact:
+            zoning_text += f" Belediye imar kaydındaki alan yaklaşık {_area_text(zoning_area)} metrekare."
     else:
-        text += "Belediye imar kaydı bu sorguda okunamadı."
+        zoning_text = "Belediye imar kaydı bu sorguda okunamadı."
     price = str(data.get("price") or "").strip()
-    if price:
-        text += f" Bu parsel için talep edilen fiyat {price}."
-    text += " Bu bilgiler bilgi amaçlıdır; resmî imar belgesi yerine geçmez."
+    price_text = f" Bu parsel için talep edilen fiyat {price}." if price else ""
+    disclaimer = " Bu bilgiler bilgi amaçlıdır; resmî imar belgesi yerine geçmez."
+    visual = (
+        " Uydu görüntüsünde parsel sınırlarını ve çevresini birlikte görüyoruz. "
+        "Sokak ve çevre görünümü ile parsel planı da videoda yer alıyor."
+    )
+    if target_seconds is None:
+        return core + visual + " " + zoning_text + price_text + disclaimer
+    budget_chars = max(140, int(float(target_seconds) * 12.0))
+    text = core
+    if not compact and target_seconds >= 24:
+        text += visual
+    if zoning_text and (compact or len(text) + 1 + len(zoning_text) <= budget_chars):
+        text += " " + zoning_text
+    if price_text:
+        text += price_text
+    text += disclaimer
     return text
 
 
@@ -147,7 +186,25 @@ def _upload(path: Path, name: str) -> str:
         return response.json()["data"]["file"]
 
 
-def _payload(data: dict[str, Any], aspect: str, materials: list[str], script: str, custom_audio_file: str | None = None) -> dict[str, Any]:
+def _media_duration(path: Path) -> float:
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
+            capture_output=True, text=True, timeout=20,
+        )
+        return float((result.stdout or "0").strip() or 0)
+    except Exception:
+        return 0.0
+
+
+def _payload(
+    data: dict[str, Any],
+    aspect: str,
+    materials: list[str],
+    script: str,
+    custom_audio_file: str | None = None,
+    subtitles_enabled: bool = True,
+) -> dict[str, Any]:
     payload = {
         "video_subject": f"{(data.get('parcel') or {}).get('ada')}/{(data.get('parcel') or {}).get('parsel')} parsel",
         "video_script": script,
@@ -167,7 +224,7 @@ def _payload(data: dict[str, Any], aspect: str, materials: list[str], script: st
         "voice_rate": 0.95,
         "bgm_type": "",
         "bgm_volume": 0.0,
-        "subtitle_enabled": True,
+        "subtitle_enabled": subtitles_enabled,
         "subtitle_position": "bottom",
         "font_name": "MicrosoftYaHeiBold.ttc",
         "text_fore_color": "#FFFFFF",
@@ -211,12 +268,15 @@ def generate(
     voice_profile: str | None = None,
     voice_profile_name: str | None = None,
     engine: str = "mpt",
+    brand: dict[str, Any] | None = None,
+    middle_budget: float | None = None,
 ) -> dict[str, Any]:
     engine = (engine or "mpt").strip().lower()
     if engine not in {"mpt", "elevenlabs", "gemini", "brand"}:
         raise ValueError("Desteklenmeyen video motoru.")
     if aspect not in ASPECT_SIZE:
         raise ValueError("Desteklenmeyen video oranı.")
+    modern_brand = engine == "brand"
     job_dir = data_dir / "jobs" / job_id
     assets_dir = job_dir / "assets"
     source_files = [assets_dir / name for name in ASSET_ORDER if (assets_dir / name).is_file()]
@@ -239,7 +299,7 @@ def generate(
         for index, path in enumerate(upload_paths, start=1):
             on_update({"status": "processing", "progress": 4, "message": "Görseller yükleniyor"})
             uploaded.append(_upload(path, f"{job_id}_{aspect.replace(':', '-')}_{index}_{path.name}"))
-        script = brand_narration(data) if engine == "brand" else narration(data)
+        script = brand_narration(data, target_seconds=middle_budget) if modern_brand else (brand_narration(data) if engine == "brand" else narration(data))
         usage_events: list[dict[str, Any]] = []
         if engine == "gemini":
             on_update({"status": "processing", "progress": 5, "message": "Gemini anlatımı hazırlanıyor"})
@@ -250,6 +310,7 @@ def generate(
             if text_usage:
                 usage_events.append(text_usage)
         profile_audio_path = None
+        audio_duration = 0.0
         if engine in {"elevenlabs", "gemini", "brand"}:
             if not voice_profiles.elevenlabs_ready():
                 raise RuntimeError("ElevenLabs API anahtarı veya varsayılan sesi tanımlı değil.")
@@ -262,6 +323,16 @@ def generate(
             MPT_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
             profile_audio_path = MPT_AUDIO_DIR / f"{job_id}_{aspect.replace(':', '-')}_{uuid.uuid4().hex}.mp3"
             profile_audio_path.write_bytes(audio)
+            audio_duration = _media_duration(profile_audio_path)
+            if modern_brand and middle_budget and audio_duration > float(middle_budget) + 1.0 and not _edited_summary(data):
+                on_update({"status": "processing", "progress": 6, "message": "Marka anlatımı bütçeye göre kısaltılıyor"})
+                script = brand_narration(data, target_seconds=middle_budget, compact=True)
+                audio, voice_usage = voice_profiles.synthesize_elevenlabs_with_usage(script)
+                if audio:
+                    profile_audio_path.write_bytes(audio)
+                    audio_duration = _media_duration(profile_audio_path)
+                    if voice_usage:
+                        usage_events.append(voice_usage)
         elif voice_profile:
             on_update({"status": "processing", "progress": 6, "message": "Yerel ses profiliyle anlatım üretiliyor"})
             audio, voice_usage = voice_profiles.synthesize_local_with_usage(script, voice_profile, "tr", 0.95)
@@ -274,7 +345,10 @@ def generate(
             profile_audio_path.write_bytes(audio)
         on_update({"status": "processing", "progress": 8, "message": "Video kuyruğa alınıyor"})
         with httpx.Client(timeout=60, follow_redirects=True) as client:
-            response = client.post(f"{MPT_URL}/videos", json=_payload(data, aspect, uploaded, script))
+            response = client.post(
+                f"{MPT_URL}/videos",
+                json=_payload(data, aspect, uploaded, script, subtitles_enabled=not modern_brand),
+            )
             response.raise_for_status()
             task_id = response.json()["data"]["task_id"]
         on_update({"status": "processing", "progress": 10, "task_id": task_id, "message": "Ses ve video hazırlanıyor"})
@@ -282,10 +356,14 @@ def generate(
         started = time.time()
         while time.time() - started < 900:
             time.sleep(5)
-            with httpx.Client(timeout=30, follow_redirects=True) as client:
-                response = client.get(f"{MPT_URL}/tasks/{task_id}")
-                response.raise_for_status()
-                task = response.json().get("data") or {}
+            try:
+                with httpx.Client(timeout=30, follow_redirects=True) as client:
+                    response = client.get(f"{MPT_URL}/tasks/{task_id}")
+                    response.raise_for_status()
+                    task = response.json().get("data") or {}
+            except httpx.TransportError:
+                on_update({"status": "processing", "progress": 40, "task_id": task_id, "message": "MoneyPrinterTurbo yanıtı gecikti; tekrar deneniyor"})
+                continue
             state = task.get("state")
             if state == -1 or task.get("error"):
                 raise RuntimeError(task.get("error") or "MoneyPrinterTurbo görevi başarısız oldu.")
@@ -303,18 +381,18 @@ def generate(
                 filename = (f"parsel_video{suffix}.mp4" if aspect == "16:9" else f"parsel_video_vertical{suffix}.mp4")
                 target = assets_dir / filename
                 target.write_bytes(video_response.content)
-                if profile_audio_path:
+                if profile_audio_path and not modern_brand:
                     on_update({"status": "processing", "progress": 92, "message": "Ses ve altyazı birleştiriliyor"})
                     _replace_audio(target, profile_audio_path)
                 width, height = ASPECT_SIZE[aspect]
-                return {
+                result = {
                     "status": "done",
                     "file": filename,
                     "task_id": task_id,
                     "aspect": aspect,
                     "width": width,
                     "height": height,
-                    "duration": task.get("audio_duration") or 0,
+                    "duration": audio_duration if modern_brand else (task.get("audio_duration") or 0),
                     "narration": script,
                     "provider": "Marka şablonu · ElevenLabs + MoneyPrinterTurbo" if engine == "brand" else (
                         "Gemini + ElevenLabs + MoneyPrinterTurbo" if engine == "gemini" else (
@@ -327,6 +405,13 @@ def generate(
                     "voice_profile": voice_profile if engine == "mpt" else None,
                     "voice_profile_name": (voice_profile_name if engine == "mpt" else "ElevenLabs"),
                 }
+                if modern_brand:
+                    result.update({
+                        "audio_file": str(profile_audio_path) if profile_audio_path else None,
+                        "audio_duration": audio_duration,
+                        "middle_budget": middle_budget,
+                    })
+                return result
         raise RuntimeError("MoneyPrinterTurbo video zaman aşımına uğradı.")
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)

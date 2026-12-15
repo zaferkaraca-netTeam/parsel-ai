@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/site.webmanifest">
   <meta name="theme-color" content="#0a1322">
-<link rel="stylesheet" href="/static/style.css?v=20261209c">
+<link rel="stylesheet" href="/static/style.css?v=20261209h">
   {% include "partials/analytics_head.html" %}
 </head>
 <body>
@@ -30,6 +30,9 @@
     </section>
     {% if saved %}<div class="notice success">Profil güncellendi.</div>{% endif %}
     {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+    {% if youtube == 'connected' %}<div class="notice success">YouTube kanalı bağlandı.</div>{% endif %}
+    {% if youtube == 'disconnected' %}<div class="notice success">YouTube bağlantısı kaldırıldı.</div>{% endif %}
+    {% if youtube_error %}<div class="notice error">{{ youtube_error }}</div>{% endif %}
     <section class="content-grid profile-grid">
       <div class="panel">
         <div class="panel-head compact"><h2>Atanmış ses profili</h2><span class="pill">{{ current_user.role }}</span></div>
@@ -63,6 +66,27 @@
           <button class="primary" type="submit">Profili oluştur <span>→</span></button>
         </form>
       </div>
+    </section>
+    <section class="panel" id="youtube">
+      <div class="panel-head compact"><h2>YouTube hesabı</h2><span class="pill">{{ 'bağlı' if youtube_account else 'bağlı değil' }}</span></div>
+      {% if youtube_account %}
+      <div class="youtube-account">
+        <strong>{{ youtube_account.channel_title or 'YouTube kanalı' }}</strong>
+        <small>{{ youtube_account.channel_id or '' }}</small>
+      </div>
+      <p class="fineprint">9:16 marka videolarını iş detayındaki <b>YouTube yayın paketi</b> panelinden bu kanala yükleyebilirsin.</p>
+      <form method="post" action="/profile/youtube/disconnect" class="inline-form" onsubmit="return confirm('YouTube bağlantısını kaldırmak istediğinize emin misiniz?');">
+        <button class="secondary" type="submit">Bağlantıyı kaldır</button>
+      </form>
+      {% else %}
+      <p class="fineprint">YouTube kanalını bağla; 9:16 marka videolarını başlık, açıklama ve kapakla birlikte doğrudan YouTube’a yükle.</p>
+      {% if youtube_oauth_ready %}
+      <a class="primary" href="/profile/youtube/connect">YouTube kanalını bağla <span>→</span></a>
+      <p class="fineprint">Google Cloud OAuth istemcisinde dönüş adresi: <code>{{ youtube_redirect_uri }}</code></p>
+      {% else %}
+      <p class="notice error">YouTube OAuth yapılandırması eksik. Yönetici Google OAuth client bilgilerini eklemeli.</p>
+      {% endif %}
+      {% endif %}
     </section>
     <section class="panel" id="marka">
       <div class="panel-head compact"><h2>Marka profili</h2><span class="pill">{{ 'hazır' if brand.ready else 'eksik' }}</span></div>
@@ -100,7 +124,34 @@
           <label>Kapanış klibi 2 <small>2. okuma · aynı cümle</small><input name="closing_2" type="file" accept="video/*"><small>Yedek okuma. Boş bırakırsan mevcut klip kullanılır.</small></label>
           <label>Logo <small>marka işareti</small><input name="logo" type="file" accept="image/png,image/jpeg,image/svg+xml"><small>Şeffaf PNG önerilir. Video alt bandında otomatik gösterilir.</small></label>
           <label>WhatsApp numarası <small>kapanış bandı</small><input name="whatsapp" value="{{ brand.whatsapp or '' }}" maxlength="40" placeholder="+90 5xx xxx xx xx"><small>Ülke koduyla yaz: +90 5xx xxx xx xx.</small></label>
+          <label>Logo konumu <small>video bindirmesi</small><select name="logo_position">{% for key, label in brand_positions %}<option value="{{ key }}" {% if brand.logo_position == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+          <label>WhatsApp konumu <small>video bindirmesi</small><select name="whatsapp_position">{% for key, label in brand_positions %}<option value="{{ key }}" {% if brand.whatsapp_position == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
         </div>
+        {% if brand.opening or brand.closing %}
+        <div class="brand-trims">
+          <div class="brand-trims-head"><strong>Kırpma aralıkları</strong><small>Başlangıç/bitiş boşsa klibin tamamı kullanılır. Yeni klip yüklenince eski aralık sıfırlanır.</small></div>
+          {% if brand.opening %}
+          <div class="brand-trim-card" data-trim-card data-kind="opening" data-duration="{{ '%.3f'|format(brand.opening_duration or 0) }}">
+            <div class="brand-trim-copy"><strong>Açılış klibi</strong><small data-trim-status>Konuşmanın başladığı ve bittiği saniyeleri seç.</small></div>
+            <video class="brand-trim-preview" controls playsinline preload="metadata" src="/profile/brand/file/opening"></video>
+            <div class="brand-trim-inputs">
+              <label>Başlangıç (sn)<input name="opening_start" type="number" min="0" max="{{ '%.3f'|format(brand.opening_duration or 0) }}" step="0.1" value="{{ '%.1f'|format(brand.opening_start or 0) }}"></label>
+              <label>Bitiş (sn)<input name="opening_end" type="number" min="0.5" max="{{ '%.3f'|format(brand.opening_duration or 0) }}" step="0.1" value="{{ '%.1f'|format(brand.opening_end or brand.opening_duration or 0) }}"></label>
+            </div>
+          </div>
+          {% endif %}
+          {% if brand.closing %}
+          <div class="brand-trim-card" data-trim-card data-kind="closing" data-duration="{{ '%.3f'|format(brand.closing_duration or 0) }}">
+            <div class="brand-trim-copy"><strong>Kapanış klibi</strong><small data-trim-status>Konuşmanın başladığı ve bittiği saniyeleri seç.</small></div>
+            <video class="brand-trim-preview" controls playsinline preload="metadata" src="/profile/brand/file/closing"></video>
+            <div class="brand-trim-inputs">
+              <label>Başlangıç (sn)<input name="closing_start" type="number" min="0" max="{{ '%.3f'|format(brand.closing_duration or 0) }}" step="0.1" value="{{ '%.1f'|format(brand.closing_start or 0) }}"></label>
+              <label>Bitiş (sn)<input name="closing_end" type="number" min="0.5" max="{{ '%.3f'|format(brand.closing_duration or 0) }}" step="0.1" value="{{ '%.1f'|format(brand.closing_end or brand.closing_duration or 0) }}"></label>
+            </div>
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
         <button class="primary" type="submit">Marka profilini kaydet <span>→</span></button>
       </form>
     </section>
@@ -145,5 +196,38 @@
     </section>
   </main>
   <footer class="footer"><span>Parsel AI</span><span>Ses profili yalnızca yetkili proje kullanımı içindir.</span></footer>
+  <script>
+    document.querySelectorAll("[data-trim-card]").forEach((card) => {
+      const video = card.querySelector("video");
+      const start = card.querySelector('input[name$="_start"]');
+      const end = card.querySelector('input[name$="_end"]');
+      const status = card.querySelector("[data-trim-status]");
+      const duration = Number(card.dataset.duration || 0);
+      if (!video || !start || !end) return;
+      const read = () => {
+        let s = Math.max(0, Number(start.value) || 0);
+        let e = Math.min(duration || Infinity, Number(end.value) || duration || 0);
+        if (e <= s) e = Math.min(duration || s + 1, s + 0.5);
+        return { s, e };
+      };
+      const sync = (seek) => {
+        const { s, e } = read();
+        if (status) status.textContent = `Seçili aralık: ${s.toFixed(1)}–${e.toFixed(1)} sn · klip ${duration.toFixed(1)} sn`;
+        if (seek && video.readyState >= 1) video.currentTime = s;
+      };
+      start.addEventListener("input", () => sync(true));
+      end.addEventListener("input", () => sync(false));
+      video.addEventListener("loadedmetadata", () => sync(false));
+      video.addEventListener("play", () => {
+        const { s, e } = read();
+        if (video.currentTime < s || video.currentTime >= e) video.currentTime = s;
+      });
+      video.addEventListener("timeupdate", () => {
+        const { e } = read();
+        if (video.currentTime >= e) video.pause();
+      });
+      sync(false);
+    });
+  </script>
 </body>
 </html>
