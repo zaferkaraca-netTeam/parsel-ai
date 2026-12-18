@@ -29,6 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
+from .legal_content import LEGAL_CONTACT, LEGAL_PAGES
 from .services import brand_video, fx, gemini_script, hepsiemlak, mpt_video, pipeline, render, studio, tkgm, voice_profiles, youtube_oauth, youtube_package
 from .tr_text import tr_title
 
@@ -2195,6 +2196,35 @@ def sample_file(filename: str):
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Dosya bulunamadı.")
     return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
+
+
+def _render_legal(request: Request, slug: str):
+    page = LEGAL_PAGES[slug]
+    return templates.TemplateResponse(
+        request,
+        "legal.html",
+        {"slug": slug, "page": page, "contact": LEGAL_CONTACT, "updated": LEGAL_CONTACT["updated"]},
+    )
+
+
+@app.get("/kvkk", response_class=HTMLResponse)
+def legal_kvkk(request: Request):
+    return _render_legal(request, "kvkk")
+
+
+@app.get("/gizlilik", response_class=HTMLResponse)
+def legal_privacy(request: Request):
+    return _render_legal(request, "gizlilik")
+
+
+@app.get("/kullanim-kosullari", response_class=HTMLResponse)
+def legal_terms(request: Request):
+    return _render_legal(request, "kullanim-kosullari")
+
+
+@app.get("/iletisim", response_class=HTMLResponse)
+def legal_contact(request: Request):
+    return _render_legal(request, "iletisim")
 
 
 @app.get("/", response_class=HTMLResponse)

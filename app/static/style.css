@@ -251,6 +251,8 @@ select:disabled { opacity: .55; }
 .whatsapp-dot { width: 8px; height: 8px; border-radius: 50%; background: #052e16; box-shadow: 0 0 0 4px rgba(5,46,22,.12); }
 @media (max-width: 620px) { .whatsapp-support { right: 12px; bottom: 12px; padding: 11px 14px; } }
 
+.footer-credit a { color: var(--accent-2); text-decoration: none; }
+.footer-credit a:hover { text-decoration: underline; }
 .footer {
   position: relative;
   z-index: 1;

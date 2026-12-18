@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page.title }} · Parsel AI</title>
+  <meta name="description" content="Parsel AI {{ page.title }} ve yasal bilgilendirme.">
+  <meta name="robots" content="index,follow">
+  <link rel="canonical" href="https://parsel.zk.net.tr/{{ slug }}">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="manifest" href="/static/site.webmanifest">
+  <meta name="theme-color" content="#0a1322">
+  <link rel="stylesheet" href="/static/style.css?v=20261218a">
+  {% include "partials/analytics_head.html" %}
+  <style>
+    .legal-shell { max-width: 900px; margin: 0 auto; padding: 42px 0 26px; position: relative; z-index: 1; }
+    .legal-card { border: 1px solid var(--line); border-radius: 20px; background: rgba(13,21,36,.88); padding: clamp(22px, 4vw, 44px); }
+    .legal-card h1 { margin: 6px 0 8px; font-size: clamp(28px, 4vw, 42px); letter-spacing: -.03em; }
+    .legal-card .legal-updated { margin: 0 0 28px; color: var(--muted); font-size: 12px; }
+    .legal-card h2 { margin: 28px 0 10px; font-size: 18px; color: #f4f8ff; }
+    .legal-card p { margin: 0 0 12px; color: #c6d3e7; font-size: 15px; line-height: 1.75; }
+    .legal-card ul { margin: 0 0 14px; padding-left: 20px; color: #c6d3e7; font-size: 15px; line-height: 1.75; }
+    .legal-card li { margin: 7px 0; }
+    .legal-card a { color: var(--accent-2); }
+    .legal-contact { margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+    .legal-links { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+    .legal-links a { color: var(--muted); text-decoration: none; }
+    .legal-links a:hover { color: var(--accent-2); }
+    .footer { flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="grain"></div>
+  <header class="topbar landing-topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> PARSEL<span>AI</span></a>
+    <div class="topbar-meta">
+      <a class="quiet-link" href="/">Ana sayfa</a>
+      <a class="quiet-link" href="/studio">3D Stüdyo</a>
+      <a class="primary small-cta" href="/register">Kayıt ol <span>→</span></a>
+    </div>
+  </header>
+
+  <main class="shell legal-shell">
+    <article class="legal-card">
+      <div class="eyebrow">YASAL BİLGİLENDİRME</div>
+      <h1>{{ page.title }}</h1>
+      <p class="legal-updated">Son güncelleme: {{ updated }}</p>
+      {% for section in page.sections %}
+      <h2>{{ section.title }}</h2>
+      {% for paragraph in section.get('paragraphs', []) %}<p>{{ paragraph }}</p>{% endfor %}
+      {% if section.get('bullets') %}
+      <ul>
+        {% for bullet in section.bullets %}<li>{{ bullet }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+      {% endfor %}
+      <div class="legal-contact">
+        <strong>{{ contact.operator }}</strong> · {{ contact.address }} · <a href="mailto:{{ contact.email }}">{{ contact.email }}</a>
+      </div>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <span>Parsel AI</span>
+    <span class="legal-links">
+      <a href="/kvkk">KVKK Aydınlatma</a>
+      <a href="/gizlilik">Gizlilik ve Çerez</a>
+      <a href="/kullanim-kosullari">Kullanım Koşulları</a>
+      <a href="/iletisim">İletişim / Künye</a>
+    </span>
+    <span class="footer-credit">Made by <a href="https://zaferkaraca.net" target="_blank" rel="noopener">ZK · zaferkaraca.net</a></span>
+  </footer>
+</body>
+</html>
